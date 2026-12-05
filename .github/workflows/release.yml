@@ -24,10 +24,13 @@ jobs:
       # Подписанный release, если в настройках репозитория заведены секреты keystore.
       - name: Restore keystore
         id: keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/blackhole.keystore"
-          echo "path=$RUNNER_TEMP/blackhole.keystore" >> "$GITHUB_OUTPUT"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/blackhole.keystore"
+            echo "path=$RUNNER_TEMP/blackhole.keystore" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build
         run: |
