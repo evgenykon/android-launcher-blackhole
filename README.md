@@ -4,6 +4,8 @@
 
 ![home](docs/preview-home.png)
 
+**Скачать APK:** [releases/latest](https://github.com/evgenykon/android-launcher-blackhole/releases/latest) — подписанный `blackhole-launcher-vX.Y.Z.apk`, ставится поверх предыдущей версии.
+
 ## Что внутри
 
 - **Главный экран** — чёрная дыра с аккреционным диском, нарисованная целиком на `Canvas` (никаких текстур, GIF и сторонних движков).
