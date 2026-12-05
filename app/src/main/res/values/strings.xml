@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Black Hole</string>
+    <string name="drawer_title">ПРИЛОЖЕНИЯ</string>
+    <string name="search_hint">Поиск</string>
+    <string name="empty_search">Ничего не найдено</string>
+    <string name="hint_swipe">Свайп вверх · приложения</string>
+    <string name="choose_home">Сделать лаунчером по умолчанию</string>
+    <string name="open_apps">Все приложения</string>
+    <string name="app_info">Информация о приложении</string>
+    <string name="open">Открыть</string>
+    <string name="cancel">Отмена</string>
+    <string name="home_dialog_title">Black Hole</string>
+    <string name="home_dialog_message">Лаунчер лёгкий и не держит фоновых служб. Чтобы он заменял стандартный рабочий стол, выберите его как «Главный экран» в настройках системы.</string>
+</resources>

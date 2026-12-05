@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FF050506</color>
+    <color name="gold">#FFC9A227</color>
+    <color name="gold_soft">#FFE3B85A</color>
+    <color name="text_white">#FFF3EFE6</color>
+    <color name="text_dim">#FF8C8778</color>
+    <color name="divider">#40C9A227</color>
+    <color name="field_bg">#FF121213</color>
+</resources>
