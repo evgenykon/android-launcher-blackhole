@@ -21,12 +21,12 @@ import kotlin.math.sqrt
 /**
  * Чёрная дыра, трассированная в фрагментном шейдере (GLES 2.0).
  *
- * Каждый пиксель — луч, который интегрируется в поле Шварцшильда
- * (a = -1.5·h²·p/r⁵), пересекает плоскость аккреционного диска и получает
- * излучение с учётом доплеровского усиления, температурного профиля и
- * фрактального шума. Никаких текстур, спрайтов и ассетов: только математика
- * на GPU. Поверхность рендерится в пониженном разрешении и растягивается —
- * это дешевле, а картинка всё равно мягкая из-за свечения.
+ * Производительность:
+ *  - сцена рендерится в FBO уменьшенного разрешения и растягивается на экран
+ *    (на телефоне это в 2-4 раза дешевле, картинка мягкая и так);
+ *  - разрешение адаптивное: держим кадр около 16 мс, опускаясь до 0.35 и
+ *    поднимаясь до 0.85 от нативного;
+ *  - в шейдере мало октав шума и ранний выход из марша.
  */
 class BlackHoleGLView @JvmOverloads constructor(
     context: Context,
@@ -45,6 +45,14 @@ class BlackHoleGLView @JvmOverloads constructor(
     private var uFlash = 0
     private var quad: FloatBuffer? = null
 
+    private var fbo = 0
+    private var fboTexture = 0
+    private var fboWidth = 0
+    private var fboHeight = 0
+    private var blitProgram = 0
+    private var blitTexture = 0
+    private var blitPos = 0
+
     @Volatile private var time = 0f
     @Volatile private var tiltX = 0f
     @Volatile private var tiltY = 0f
@@ -52,8 +60,16 @@ class BlackHoleGLView @JvmOverloads constructor(
     @Volatile private var smoothY = 0f
     @Volatile private var flash = 0f
 
+    /** Доля от нативного разрешения; подстраивается по времени кадра. */
+    @Volatile private var renderScale = 0.6f
+
     private var running = false
     private var lastNanos = 0L
+    private var avgFrame = 0.016f
+    private var lastAdaptAt = 0L
+    private var framesSinceLog = 0
+    private var logStartedAt = 0L
+
     private val gravity = FloatArray(3)
     private var hasGravity = false
     private var lastShakeAt = 0L
@@ -62,7 +78,7 @@ class BlackHoleGLView @JvmOverloads constructor(
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
             val dt = if (lastNanos == 0L) 0.016f
-            else ((frameTimeNanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+            else ((frameTimeNanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.1f)
             lastNanos = frameTimeNanos
             step(dt)
             requestRender()
@@ -76,14 +92,7 @@ class BlackHoleGLView @JvmOverloads constructor(
         setRenderer(this)
         renderMode = RENDERMODE_WHEN_DIRTY
         val buffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        buffer.put(
-            floatArrayOf(
-                -1f, -1f,
-                1f, -1f,
-                -1f, 1f,
-                1f, 1f
-            )
-        ).position(0)
+        buffer.put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0)
         quad = buffer
     }
 
@@ -122,7 +131,6 @@ class BlackHoleGLView @JvmOverloads constructor(
         super.onWindowVisibilityChanged(visibility)
         if (visibility == VISIBLE) start() else stop()
     }
-
 
     // --------------------------------------------------------------- sensors
 
@@ -173,6 +181,21 @@ class BlackHoleGLView @JvmOverloads constructor(
             flash *= exp(-dt * 2.6f)
             if (flash < 0.005f) flash = 0f
         }
+        adaptQuality(dt)
+    }
+
+    /** Держим кадр ~16 мс: слишком медленно — понижаем разрешение, быстро — повышаем. */
+    private fun adaptQuality(dt: Float) {
+        if (dt <= 0f) return
+        avgFrame += (dt - avgFrame) * 0.08f
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAdaptAt < 700) return
+        lastAdaptAt = now
+        renderScale = when {
+            avgFrame > 0.030f -> (renderScale - 0.1f).coerceAtLeast(MIN_SCALE)
+            avgFrame < 0.014f -> (renderScale + 0.05f).coerceAtMost(MAX_SCALE)
+            else -> renderScale
+        }
     }
 
     // -------------------------------------------------------------- renderer
@@ -180,11 +203,16 @@ class BlackHoleGLView @JvmOverloads constructor(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.02f, 0.02f, 0.022f, 1f)
         program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        blitProgram = buildProgram(BLIT_VERTEX, BLIT_FRAGMENT)
         if (program == 0) return
         uRes = GLES20.glGetUniformLocation(program, "uRes")
         uTime = GLES20.glGetUniformLocation(program, "uTime")
         uTilt = GLES20.glGetUniformLocation(program, "uTilt")
         uFlash = GLES20.glGetUniformLocation(program, "uFlash")
+        blitTexture = GLES20.glGetUniformLocation(blitProgram, "uTex")
+        blitPos = GLES20.glGetAttribLocation(blitProgram, "aPos")
+        logStartedAt = android.os.SystemClock.elapsedRealtime()
+        framesSinceLog = 0
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -192,11 +220,18 @@ class BlackHoleGLView @JvmOverloads constructor(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         if (program == 0) return
+        val w = (width * renderScale).toInt().coerceAtLeast(64)
+        val h = (height * renderScale).toInt().coerceAtLeast(64)
+        if (w != fboWidth || h != fboHeight) recreateFbo(w, h)
+
+        // 1. Сцена в текстуру уменьшенного размера.
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
+        GLES20.glViewport(0, 0, w, h)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         GLES20.glUseProgram(program)
-        GLES20.glUniform2f(uRes, width.toFloat(), height.toFloat())
+        GLES20.glUniform2f(uRes, w.toFloat(), h.toFloat())
         GLES20.glUniform1f(uTime, time)
         GLES20.glUniform2f(uTilt, smoothX, smoothY)
         GLES20.glUniform1f(uFlash, flash)
@@ -207,6 +242,65 @@ class BlackHoleGLView @JvmOverloads constructor(
         GLES20.glVertexAttribPointer(posSlot, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(posSlot)
+
+        // 2. Растягиваем текстуру на весь экран (дешёвый проход).
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+        GLES20.glUseProgram(blitProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexture)
+        GLES20.glUniform1i(blitTexture, 0)
+        GLES20.glEnableVertexAttribArray(blitPos)
+        GLES20.glVertexAttribPointer(blitPos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(blitPos)
+
+        framesSinceLog++
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - logStartedAt >= 5000) {
+            val fps = framesSinceLog * 1000f / (now - logStartedAt)
+            Log.i(TAG, "fps=" + String.format("%.1f", fps) + " scale=" + String.format("%.2f", renderScale) + " avgFrame=" + String.format("%.1f", avgFrame * 1000f) + "ms")
+            framesSinceLog = 0
+            logStartedAt = now
+        }
+    }
+
+    private fun recreateFbo(w: Int, h: Int) {
+        if (fbo != 0) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+            GLES20.glDeleteTextures(1, intArrayOf(fboTexture), 0)
+            fbo = 0
+        }
+        val textures = IntArray(1)
+        GLES20.glGenTextures(1, textures, 0)
+        fboTexture = textures[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexture)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        val buffers = IntArray(1)
+        GLES20.glGenFramebuffers(1, buffers, 0)
+        fbo = buffers[0]
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D, fboTexture, 0
+        )
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "fbo incomplete: $status")
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        fboWidth = w
+        fboHeight = h
     }
 
     private fun buildProgram(vertexSource: String, fragmentSource: String): Int {
@@ -243,13 +337,30 @@ class BlackHoleGLView @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "BlackHoleGL"
-        private const val RENDER_SCALE = 0.72f
+        private const val MIN_SCALE = 0.35f
+        private const val MAX_SCALE = 0.85f
         private const val SHAKE_THRESHOLD = 2.2f
         private const val SHAKE_COOLDOWN_MS = 240L
 
         private const val VERTEX_SHADER = """
 attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+"""
+
+        private const val BLIT_VERTEX = """
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+"""
+
+        private const val BLIT_FRAGMENT = """
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 """
 
         private const val FRAGMENT_SHADER = """
@@ -260,11 +371,11 @@ uniform float uTime;
 uniform vec2 uTilt;
 uniform float uFlash;
 
-const float RS = 1.0;          // радиус Шварцшильда
-const float DISK_IN = 3.0;     // внутренний край диска, rs
-const float DISK_OUT = 15.0;   // внешний край
+const float RS = 1.0;
+const float DISK_IN = 3.0;
+const float DISK_OUT = 15.0;
 const float CAM_DIST = 24.0;
-const int STEPS = 128;
+const int STEPS = 96;
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -281,18 +392,15 @@ float noise(vec2 p) {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p) {
-    float v = 0.0;
-    float amp = 0.5;
-    for (int i = 0; i < 5; i++) {
-        v += amp * noise(p);
-        p = p * 2.07 + vec2(1.7, 9.2);
-        amp *= 0.5;
-    }
-    return v;
+// мало октав: на телефоне это главный расход
+float fbm2(vec2 p) {
+    return noise(p) * 0.65 + noise(p * 2.13 + 7.1) * 0.35;
 }
 
-// Цвет по температуре: бело-золотой внутри, оранжево-янтарный снаружи.
+float fbm3(vec2 p) {
+    return noise(p) * 0.55 + noise(p * 2.07 + 3.3) * 0.28 + noise(p * 4.1 + 9.7) * 0.17;
+}
+
 vec3 diskColor(float t) {
     vec3 hot  = vec3(1.00, 0.96, 0.86);
     vec3 mid  = vec3(1.00, 0.66, 0.28);
@@ -303,8 +411,7 @@ vec3 diskColor(float t) {
 void main() {
     vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
 
-    // --- камера: наклон телефона чуть меняет ракурс ---
-    float elev = 0.40 + uTilt.y * 0.20;
+    float elev = 0.56 + uTilt.y * 0.20;
     float yaw = uTilt.x * 0.26;
     vec3 ro = vec3(0.0, sin(elev) * CAM_DIST, cos(elev) * CAM_DIST);
     float cy = cos(yaw), sy = sin(yaw);
@@ -315,7 +422,6 @@ void main() {
     vec3 vv = cross(ww, uu);
     vec3 rd = normalize(p.x * uu + p.y * vv + 1.75 * ww);
 
-    // --- интегрирование геодезической ---
     vec3 pos = ro;
     vec3 dir = rd;
     vec3 hvec = cross(pos, dir);
@@ -331,13 +437,12 @@ void main() {
         if (r < RS) { captured = 1.0; break; }
         if (r > 40.0 && dot(pos, dir) > 0.0) break;
 
-        float dt = clamp(0.065 * r, 0.02, 1.1);
+        float dt = clamp(0.075 * r, 0.03, 1.2);
         vec3 prev = pos;
         vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
         dir = normalize(dir + acc * dt);
         pos += dir * dt;
 
-        // пересечение плоскости диска (y = 0)
         if (prev.y * pos.y < 0.0) {
             float k = prev.y / (prev.y - pos.y);
             vec3 hit = mix(prev, pos, k);
@@ -345,32 +450,25 @@ void main() {
             if (rr > DISK_IN && rr < DISK_OUT * 1.25) {
                 float u = (rr - DISK_IN) / (DISK_OUT - DISK_IN);
 
-                // Дифференциальное вращение: поворот точки в плоскости диска
-                // (без угла — значит без шва на ±pi). Внутренние орбиты быстрее.
                 float spin = uTime * 3.4 / pow(rr, 1.5);
                 float cs = cos(spin);
                 float sn = sin(spin);
                 vec2 rp = vec2(hit.x * cs - hit.z * sn, hit.x * sn + hit.z * cs);
 
-                // Рваный край вращается вместе с диском: тот же повёрнутый rp.
-                float ragged = (fbm(rp * 0.28 + 3.1) - 0.5) * 1.15
-                             + (fbm(rp * 1.05) - 0.5) * 0.45;
+                float ragged = (fbm2(rp * 0.28 + 3.1) - 0.5) * 1.15
+                             + (fbm2(rp * 1.05) - 0.5) * 0.45;
                 u += ragged * u * u * 0.75;
-                // Плотный диск из тонких волокон вдоль орбит.
-                // Координаты без угла: шва на ±pi нет.
-                float rings = fbm(vec2(rr * 9.0, spin * 1.30));
-                float rings2 = fbm(vec2(rr * 24.0, spin * 0.80));
-                float blobs = fbm(rp * 1.2);
-                // базовая плотность высокая, шум только чуть «разрыхляет» волокна
+
+                float rings = fbm3(vec2(rr * 9.0, spin * 1.30));
+                float rings2 = fbm2(vec2(rr * 24.0, spin * 0.80));
+                float blobs = fbm2(rp * 1.2);
                 float turb = rings * 0.46 + rings2 * 0.32 + blobs * 0.22;
                 float dens = 0.72 * (0.55 + 0.60 * smoothstep(0.28, 0.72, turb));
                 float f1 = mix(0.65, 1.0, rings2);
 
-                // профиль яркости: горячий внутренний край, плавное затухание
                 float radial = smoothstep(0.0, 0.03, u) * (1.0 - smoothstep(0.55, 1.0, u));
                 dens *= radial;
 
-                // доплеровское усиление: диск вращается, приближающаяся сторона ярче
                 float vorb = min(0.72, 0.42 / sqrt(max(rr - RS, 0.35)));
                 vec3 vdir = normalize(vec3(-hit.z, 0.0, hit.x));
                 float dop = 1.0 + 1.9 * clamp(dot(vdir, -dir), -1.0, 1.0) * vorb;
@@ -385,35 +483,27 @@ void main() {
         }
     }
 
-    // Фон: бело-голубые пылевые облака + редкие звёзды.
     vec3 escDir = normalize(dir);
-    // гномоническая проекция: непрерывна, без разрыва на ±pi
     vec2 sky = escDir.xz / (1.0 + abs(escDir.y)) * 2.4;
-    float c1 = fbm(sky * 1.6 + vec2(uTime * 0.006, 0.0));
-    float c2 = fbm(sky * 4.4 - vec2(0.0, uTime * 0.010));
-    float c3 = fbm(sky * 9.0 + vec2(3.7, 1.9));
-    float dust = smoothstep(0.30, 0.92, c1 * 0.58 + c2 * 0.28 + c3 * 0.14);
+    float c1 = fbm2(sky * 1.6 + vec2(uTime * 0.006, 0.0));
+    float c2 = fbm2(sky * 4.4 - vec2(0.0, uTime * 0.010));
+    float dust = smoothstep(0.30, 0.92, c1 * 0.70 + c2 * 0.30);
     vec3 dustCol = mix(vec3(0.42, 0.55, 0.85), vec3(0.92, 0.96, 1.0), c2);
-    vec3 bg = vec3(0.006, 0.008, 0.014) + dustCol * dust * 0.42;
+    vec3 bg = vec3(0.006, 0.008, 0.014) + dustCol * dust * 0.5;
 
-    // звёзды: редкие точки по тому же направлению
     vec2 sc = sky * 190.0;
     vec2 sid = floor(sc);
     vec2 sfr = fract(sc) - 0.5;
-    float sh = hash(sid + 7.0);
-    float star = smoothstep(0.10, 0.0, length(sfr)) * step(0.992, sh) * 1.6;
+    float star = smoothstep(0.10, 0.0, length(sfr)) * step(0.992, hash(sid + 7.0)) * 1.6;
     star *= smoothstep(0.45, 0.9, c2);
     bg += vec3(0.80, 0.88, 1.0) * star;
 
     vec3 outc = mix(bg, vec3(0.0), captured) + col * (1.0 - captured * 0.85);
 
-    // Мягкое свечение вокруг горизонта и вспышка от толчка.
     float d = length(p);
     outc += vec3(0.55, 0.32, 0.10) * 0.022 * exp(-d * d * 3.2) * (1.0 - captured);
-    // вспышка светит диском, а не заливает тень
     outc += vec3(1.0, 0.62, 0.24) * uFlash * 0.16 * exp(-d * d * 3.0) * (1.0 - captured);
 
-    // Тонмаппинг и очень слабая виньетка.
     outc = pow(max(outc, 0.0), vec3(1.06));
     outc *= 1.0 - 0.22 * smoothstep(0.9, 1.9, length(p));
 
