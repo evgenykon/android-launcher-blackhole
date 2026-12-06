@@ -365,7 +365,7 @@ void main() {
 
                 vec3 emit = diskColor(clamp(u * 1.25, 0.0, 1.0)) * (0.55 + 1.1 * f1);
                 float a = clamp(dens * 0.95 + 0.05, 0.0, 1.0);
-                col += trans * emit * dop * a * 2.6;
+                col += trans * emit * dop * a * 2.6 * (1.0 + uFlash * 2.4);
                 trans *= (1.0 - a * 0.75);
                 if (trans < 0.02) break;
             }
@@ -379,7 +379,8 @@ void main() {
     // Мягкое свечение вокруг горизонта и вспышка от толчка.
     float d = length(p);
     outc += vec3(0.55, 0.32, 0.10) * 0.022 * exp(-d * d * 3.2) * (1.0 - captured);
-    outc += vec3(1.0, 0.62, 0.24) * uFlash * 0.55 * exp(-d * d * 3.6);
+    // вспышка светит диском, а не заливает тень
+    outc += vec3(1.0, 0.62, 0.24) * uFlash * 0.16 * exp(-d * d * 3.0) * (1.0 - captured);
 
     // Тонмаппинг и очень слабая виньетка.
     outc = pow(max(outc, 0.0), vec3(0.86));
