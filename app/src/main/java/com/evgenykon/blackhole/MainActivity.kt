@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var coords: TextView
     private lateinit var modules: LinearLayout
+    private lateinit var modes: LinearLayout
     private lateinit var clockBlock: LinearLayout
     private lateinit var hintBlock: View
     private lateinit var drawerHeader: LinearLayout
@@ -162,6 +164,7 @@ class MainActivity : Activity() {
         date = homePage.findViewById(R.id.date)
         coords = homePage.findViewById(R.id.coords)
         modules = homePage.findViewById(R.id.modules)
+        modes = homePage.findViewById(R.id.modes)
         ensureLocationPermission()
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
@@ -297,12 +300,13 @@ class MainActivity : Activity() {
     private fun updateModules() {
         if (!::modules.isInitialized) return
         modules.removeAllViews()
+        modes.removeAllViews()
 
         val density = resources.displayMetrics.density
         val iconSize = (13 * density).toInt()
         val gap = (5 * density).toInt()
 
-        fun add(iconRes: Int) {
+        fun icon(iconRes: Int): ImageView {
             val view = ImageView(this)
             view.setImageResource(iconRes)
             view.alpha = 0.45f
@@ -310,7 +314,15 @@ class MainActivity : Activity() {
             val params = LinearLayout.LayoutParams(iconSize, iconSize)
             params.marginStart = gap
             view.layoutParams = params
-            modules.addView(view)
+            return view
+        }
+
+        fun add(iconRes: Int) {
+            modules.addView(icon(iconRes))
+        }
+
+        fun addMode(iconRes: Int) {
+            modes.addView(icon(iconRes))
         }
 
         val capabilities = try {
@@ -338,6 +350,28 @@ class MainActivity : Activity() {
             false
         }
         if (nfcEnabled) add(R.drawable.ic_mod_nfc)
+
+        // Режимы устройства: авиарежим, «не беспокоить», экономия заряда.
+        val airplaneOn = try {
+            Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        } catch (e: Exception) {
+            false
+        }
+        if (airplaneOn) addMode(R.drawable.ic_mode_airplane)
+
+        val dndOn = try {
+            Settings.Global.getInt(contentResolver, "zen_mode", 0) != 0
+        } catch (e: Exception) {
+            false
+        }
+        if (dndOn) addMode(R.drawable.ic_mode_dnd)
+
+        val batterySaverOn = try {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+        } catch (e: Exception) {
+            false
+        }
+        if (batterySaverOn) addMode(R.drawable.ic_mode_battery_saver)
     }
 
     // ---------------------------------------------------------------- apps
