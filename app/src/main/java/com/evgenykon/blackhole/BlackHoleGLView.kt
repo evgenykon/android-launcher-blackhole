@@ -449,7 +449,7 @@ vec3 diskColor(float t) {
 void main() {
     vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
 
-    float elev = 0.30 + uTilt.y * 0.14;
+    float elev = 0.22 + uTilt.y * 0.10;
     float yaw = uTilt.x * 0.26;
     vec3 ro = vec3(0.0, sin(elev) * CAM_DIST, cos(elev) * CAM_DIST);
     float cy = cos(yaw), sy = sin(yaw);
@@ -536,7 +536,7 @@ void main() {
     star *= smoothstep(0.45, 0.9, c2);
     bg += vec3(0.80, 0.88, 1.0) * star;
 
-    vec3 outc = mix(bg, vec3(0.0), captured) + col * (1.0 - captured * 0.85);
+    vec3 outc = mix(bg, vec3(0.0), captured) + col;
 
     float d = length(p);
     outc += vec3(0.55, 0.32, 0.10) * 0.022 * exp(-d * d * 3.2) * (1.0 - captured);
