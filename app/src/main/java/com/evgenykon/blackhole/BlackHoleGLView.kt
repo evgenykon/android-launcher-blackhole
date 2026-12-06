@@ -60,8 +60,11 @@ class BlackHoleGLView @JvmOverloads constructor(
     @Volatile private var smoothY = 0f
     @Volatile private var flash = 0f
 
+    /** Колбэк для оверлея отладки: fps и текущий масштаб. */
+    @Volatile var statsListener: ((String) -> Unit)? = null
+
     /** Доля от нативного разрешения; подстраивается по времени кадра. */
-    @Volatile private var renderScale = 0.6f
+    @Volatile private var renderScale = 0.5f
 
     private var running = false
     private var lastNanos = 0L
@@ -261,7 +264,9 @@ class BlackHoleGLView @JvmOverloads constructor(
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - logStartedAt >= 5000) {
             val fps = framesSinceLog * 1000f / (now - logStartedAt)
-            Log.i(TAG, "fps=" + String.format("%.1f", fps) + " scale=" + String.format("%.2f", renderScale) + " avgFrame=" + String.format("%.1f", avgFrame * 1000f) + "ms")
+            val text = String.format("%.0f fps · scale %.2f · %.1f ms", fps, renderScale, avgFrame * 1000f)
+            Log.i(TAG, text)
+            statsListener?.invoke(text)
             framesSinceLog = 0
             logStartedAt = now
         }
@@ -337,8 +342,8 @@ class BlackHoleGLView @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "BlackHoleGL"
-        private const val MIN_SCALE = 0.35f
-        private const val MAX_SCALE = 0.85f
+        private const val MIN_SCALE = 0.30f
+        private const val MAX_SCALE = 0.70f
         private const val SHAKE_THRESHOLD = 2.2f
         private const val SHAKE_COOLDOWN_MS = 240L
 
@@ -375,7 +380,7 @@ const float RS = 1.0;
 const float DISK_IN = 3.0;
 const float DISK_OUT = 15.0;
 const float CAM_DIST = 24.0;
-const int STEPS = 96;
+const int STEPS = 72;
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);

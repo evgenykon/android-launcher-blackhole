@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     private lateinit var drawerCustomize: android.widget.ImageView
     private lateinit var groupStore: GroupStore
     private var hiddenApps: Set<String> = emptySet()
+    private var statsView: TextView? = null
+    private var showStats = false
     private var touchDownX = 0f
     private var touchDownY = 0f
     private lateinit var appCount: TextView
@@ -208,6 +210,13 @@ class MainActivity : Activity() {
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
         quickGrid = homePage.findViewById(R.id.quickGrid)
+        statsView = homePage.findViewById(R.id.stats)
+        blackHole.statsListener = { text ->
+            runOnUiThread {
+                statsView?.text = text
+                statsView?.visibility = if (showStats) View.VISIBLE else View.GONE
+            }
+        }
 
         hintBlock.setOnClickListener { openDrawer() }
         homePage.setOnTouchListener { view, event ->
@@ -453,14 +462,19 @@ class MainActivity : Activity() {
                     getString(R.string.open_apps),
                     getString(R.string.choose_home),
                     "Экран блокировки",
-                    "Проверить обновления"
+                    "Проверить обновления",
+                    if (showStats) "Скрыть FPS" else "Показать FPS"
                 )
             ) { _, which ->
                 when (which) {
                     0 -> openDrawer()
                     1 -> openHomeSettings()
                     2 -> startActivity(Intent(this, LockScreenActivity::class.java))
-                    else -> Updater.check(this, silent = false)
+                    3 -> Updater.check(this, silent = false)
+                    else -> {
+                        showStats = !showStats
+                        statsView?.visibility = if (showStats) View.VISIBLE else View.GONE
+                    }
                 }
             }
             .setNegativeButton(R.string.cancel, null)

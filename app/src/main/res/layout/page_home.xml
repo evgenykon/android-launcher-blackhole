@@ -88,6 +88,19 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/stats"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginBottom="104dp"
+        android:alpha="0.55"
+        android:fontFamily="monospace"
+        android:textColor="#FFEDE6D6"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
     <!-- Невидимая зона у нижнего края: тап открывает список приложений -->
     <View
         android:id="@+id/hintBlock"
