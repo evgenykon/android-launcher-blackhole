@@ -52,6 +52,9 @@ class BlackHoleGLView @JvmOverloads constructor(
     private var blitProgram = 0
     private var blitTexture = 0
     private var blitPos = 0
+    private var noiseTexture = 0
+    private var uNoise = 0
+    private var lastDrawAt = 0L
 
     @Volatile private var time = 0f
     @Volatile private var tiltX = 0f
@@ -184,19 +187,17 @@ class BlackHoleGLView @JvmOverloads constructor(
             flash *= exp(-dt * 2.6f)
             if (flash < 0.005f) flash = 0f
         }
-        adaptQuality(dt)
+        adaptQuality()
     }
 
     /** Держим кадр ~16 мс: слишком медленно — понижаем разрешение, быстро — повышаем. */
-    private fun adaptQuality(dt: Float) {
-        if (dt <= 0f) return
-        avgFrame += (dt - avgFrame) * 0.08f
+    private fun adaptQuality() {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastAdaptAt < 700) return
+        if (now - lastAdaptAt < 1500) return
         lastAdaptAt = now
         renderScale = when {
-            avgFrame > 0.030f -> (renderScale - 0.1f).coerceAtLeast(MIN_SCALE)
-            avgFrame < 0.014f -> (renderScale + 0.05f).coerceAtMost(MAX_SCALE)
+            avgFrame > 0.0180f -> (renderScale - 0.03f).coerceAtLeast(MIN_SCALE)
+            avgFrame < 0.0164f -> (renderScale + 0.03f).coerceAtMost(MAX_SCALE)
             else -> renderScale
         }
     }
@@ -212,6 +213,8 @@ class BlackHoleGLView @JvmOverloads constructor(
         uTime = GLES20.glGetUniformLocation(program, "uTime")
         uTilt = GLES20.glGetUniformLocation(program, "uTilt")
         uFlash = GLES20.glGetUniformLocation(program, "uFlash")
+        uNoise = GLES20.glGetUniformLocation(program, "uNoise")
+        noiseTexture = createNoiseTexture()
         blitTexture = GLES20.glGetUniformLocation(blitProgram, "uTex")
         blitPos = GLES20.glGetAttribLocation(blitProgram, "aPos")
         logStartedAt = android.os.SystemClock.elapsedRealtime()
@@ -224,6 +227,12 @@ class BlackHoleGLView @JvmOverloads constructor(
 
     override fun onDrawFrame(gl: GL10?) {
         if (program == 0) return
+        val nowNanos = System.nanoTime()
+        if (lastDrawAt != 0L) {
+            val real = ((nowNanos - lastDrawAt) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.5f)
+            avgFrame += (real - avgFrame) * 0.1f
+        }
+        lastDrawAt = nowNanos
         val w = (width * renderScale).toInt().coerceAtLeast(64)
         val h = (height * renderScale).toInt().coerceAtLeast(64)
         if (w != fboWidth || h != fboHeight) recreateFbo(w, h)
@@ -238,6 +247,9 @@ class BlackHoleGLView @JvmOverloads constructor(
         GLES20.glUniform1f(uTime, time)
         GLES20.glUniform2f(uTilt, smoothX, smoothY)
         GLES20.glUniform1f(uFlash, flash)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, noiseTexture)
+        GLES20.glUniform1i(uNoise, 1)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
 
         val posSlot = GLES20.glGetAttribLocation(program, "aPos")
@@ -270,6 +282,29 @@ class BlackHoleGLView @JvmOverloads constructor(
             framesSinceLog = 0
             logStartedAt = now
         }
+    }
+
+    /** 256x256 случайная текстура: value-noise одним сэмплом вместо четырёх hash. */
+    private fun createNoiseTexture(): Int {
+        val size = 256
+        val random = java.util.Random(1234)
+        val data = ByteBuffer.allocateDirect(size * size).order(ByteOrder.nativeOrder())
+        val bytes = ByteArray(size * size)
+        random.nextBytes(bytes)
+        data.put(bytes).position(0)
+
+        val textures = IntArray(1)
+        GLES20.glGenTextures(1, textures, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[0])
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, size, size, 0,
+            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, data
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+        return textures[0]
     }
 
     private fun recreateFbo(w: Int, h: Int) {
@@ -342,8 +377,8 @@ class BlackHoleGLView @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "BlackHoleGL"
-        private const val MIN_SCALE = 0.30f
-        private const val MAX_SCALE = 0.70f
+        private const val MIN_SCALE = 0.35f
+        private const val MAX_SCALE = 0.60f
         private const val SHAKE_THRESHOLD = 2.2f
         private const val SHAKE_COOLDOWN_MS = 240L
 
@@ -375,26 +410,24 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform vec2 uTilt;
 uniform float uFlash;
+uniform sampler2D uNoise;
 
 const float RS = 1.0;
 const float DISK_IN = 3.0;
 const float DISK_OUT = 15.0;
-const float CAM_DIST = 24.0;
-const int STEPS = 72;
+const float CAM_DIST = 27.0;
+const int STEPS = 52;
 
-float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
+// value-noise одним сэмплом текстуры (билинейная фильтрация делает интерполяцию)
 float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    return texture2D(uNoise, (i + u + 0.5) / 256.0).r;
+}
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
 // мало октав: на телефоне это главный расход
@@ -416,7 +449,7 @@ vec3 diskColor(float t) {
 void main() {
     vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
 
-    float elev = 0.56 + uTilt.y * 0.20;
+    float elev = 0.30 + uTilt.y * 0.14;
     float yaw = uTilt.x * 0.26;
     vec3 ro = vec3(0.0, sin(elev) * CAM_DIST, cos(elev) * CAM_DIST);
     float cy = cos(yaw), sy = sin(yaw);
@@ -442,7 +475,7 @@ void main() {
         if (r < RS) { captured = 1.0; break; }
         if (r > 40.0 && dot(pos, dir) > 0.0) break;
 
-        float dt = clamp(0.075 * r, 0.03, 1.2);
+        float dt = clamp(0.095 * r, 0.035, 1.4);
         vec3 prev = pos;
         vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
         dir = normalize(dir + acc * dt);

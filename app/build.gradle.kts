@@ -11,8 +11,8 @@ android {
         applicationId = "com.evgenykon.blackhole"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.2"
+        versionCode = 9
+        versionName = "1.4.3"
     }
 
     signingConfigs {

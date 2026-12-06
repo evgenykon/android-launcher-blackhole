@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var quickGrid: QuickGridOverlay
     private lateinit var coords: TextView
+    private lateinit var nav: TextView
+    private var compass: Compass? = null
     private lateinit var modules: LinearLayout
     private lateinit var modes: LinearLayout
     private lateinit var clockBlock: LinearLayout
@@ -204,6 +206,11 @@ class MainActivity : Activity() {
         clock = homePage.findViewById(R.id.clock)
         date = homePage.findViewById(R.id.date)
         coords = homePage.findViewById(R.id.coords)
+        nav = homePage.findViewById(R.id.nav)
+        compass = Compass(this) { text ->
+            nav.text = text
+            nav.visibility = if (nav.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
         modules = homePage.findViewById(R.id.modules)
         modes = homePage.findViewById(R.id.modes)
         ensureLocationPermission()
@@ -519,12 +526,14 @@ class MainActivity : Activity() {
         if (drawerRoot.visibility == View.VISIBLE) blackHole.stop() else blackHole.start()
         updateCoords()
         updateModules()
+        compass?.start()
         reloadApps()
         Updater.check(this, silent = true)
     }
 
     override fun onPause() {
         super.onPause()
+        compass?.stop()
         stopClock()
         blackHole.stop()
         try {
