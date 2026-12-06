@@ -452,13 +452,15 @@ class MainActivity : Activity() {
                 arrayOf(
                     getString(R.string.open_apps),
                     getString(R.string.choose_home),
-                    "Экран блокировки"
+                    "Экран блокировки",
+                    "Проверить обновления"
                 )
             ) { _, which ->
                 when (which) {
                     0 -> openDrawer()
                     1 -> openHomeSettings()
-                    else -> startActivity(Intent(this, LockScreenActivity::class.java))
+                    2 -> startActivity(Intent(this, LockScreenActivity::class.java))
+                    else -> Updater.check(this, silent = false)
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -504,6 +506,7 @@ class MainActivity : Activity() {
         updateCoords()
         updateModules()
         reloadApps()
+        Updater.check(this, silent = true)
     }
 
     override fun onPause() {
