@@ -1,5 +1,6 @@
 package com.evgenykon.blackhole
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -8,9 +9,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.location.Location
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -24,6 +32,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -35,6 +44,7 @@ import androidx.viewpager2.widget.ViewPager2
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : Activity() {
 
@@ -42,6 +52,8 @@ class MainActivity : Activity() {
     private lateinit var blackHole: BlackHoleGLView
     private lateinit var clock: TextView
     private lateinit var date: TextView
+    private lateinit var coords: TextView
+    private lateinit var modules: LinearLayout
     private lateinit var clockBlock: LinearLayout
     private lateinit var hintBlock: View
     private lateinit var drawerHeader: LinearLayout
@@ -54,6 +66,11 @@ class MainActivity : Activity() {
     private lateinit var adapter: AppListAdapter
 
     private val main = Handler(Looper.getMainLooper())
+    private val LOCATION_PROVIDERS = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
     private var groups: List<AppGroup> = emptyList()
     private var clockTask: Runnable? = null
 
@@ -143,6 +160,9 @@ class MainActivity : Activity() {
         blackHole = homePage.findViewById(R.id.blackHole)
         clock = homePage.findViewById(R.id.clock)
         date = homePage.findViewById(R.id.date)
+        coords = homePage.findViewById(R.id.coords)
+        modules = homePage.findViewById(R.id.modules)
+        ensureLocationPermission()
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
 
@@ -193,6 +213,8 @@ class MainActivity : Activity() {
         val task = object : Runnable {
             override fun run() {
                 updateClock()
+                updateCoords()
+                updateModules()
                 main.postDelayed(this, 10_000L)
             }
         }
@@ -211,6 +233,111 @@ class MainActivity : Activity() {
         clock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
         val raw = SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(now)
         date.text = raw.replaceFirstChar { it.lowercase(Locale("ru")) }
+    }
+
+    // ------------------------------------------------------- location decor
+
+    private fun ensureLocationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val granted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ),
+                REQ_LOCATION
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOCATION) updateCoords()
+    }
+
+    /** Декоративные координаты: последняя известная точка, без активного GPS. */
+    private fun updateCoords() {
+        if (!::coords.isInitialized) return
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        var best: Location? = null
+        if (manager != null) {
+            for (provider in LOCATION_PROVIDERS) {
+                val location = try {
+                    manager.getLastKnownLocation(provider)
+                } catch (e: SecurityException) {
+                    null
+                } catch (e: Exception) {
+                    null
+                }
+                if (location != null && (best == null || location.time > best!!.time)) {
+                    best = location
+                }
+            }
+        }
+        val location = best
+        if (location == null) {
+            coords.visibility = View.GONE
+            return
+        }
+        val lat = String.format(Locale.US, "%.3f", abs(location.latitude))
+        val lon = String.format(Locale.US, "%.3f", abs(location.longitude))
+        val latSuffix = if (location.latitude >= 0) "N" else "S"
+        val lonSuffix = if (location.longitude >= 0) "E" else "W"
+        coords.text = lat + latSuffix + "\n" + lon + lonSuffix
+        coords.visibility = View.VISIBLE
+    }
+
+    /** Иконки активных модулей: Wi-Fi, мобильные данные, Bluetooth, NFC. */
+    private fun updateModules() {
+        if (!::modules.isInitialized) return
+        modules.removeAllViews()
+
+        val density = resources.displayMetrics.density
+        val iconSize = (13 * density).toInt()
+        val gap = (5 * density).toInt()
+
+        fun add(iconRes: Int) {
+            val view = ImageView(this)
+            view.setImageResource(iconRes)
+            view.alpha = 0.45f
+            view.imageTintList = ColorStateList.valueOf(0xFFEDE6D6.toInt())
+            val params = LinearLayout.LayoutParams(iconSize, iconSize)
+            params.marginStart = gap
+            view.layoutParams = params
+            modules.addView(view)
+        }
+
+        val capabilities = try {
+            val manager = getSystemService(ConnectivityManager::class.java)
+            manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+        } catch (e: Exception) {
+            null
+        }
+        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            add(R.drawable.ic_mod_wifi)
+        }
+        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) {
+            add(R.drawable.ic_mod_cellular)
+        }
+        val bluetoothOn = try {
+            Settings.Global.getInt(contentResolver, "bluetooth_on", 0) == 1
+        } catch (e: Exception) {
+            false
+        }
+        if (bluetoothOn) add(R.drawable.ic_mod_bluetooth)
+
+        val nfcEnabled = try {
+            NfcAdapter.getDefaultAdapter(this)?.isEnabled == true
+        } catch (e: Exception) {
+            false
+        }
+        if (nfcEnabled) add(R.drawable.ic_mod_nfc)
     }
 
     // ---------------------------------------------------------------- apps
@@ -333,6 +460,8 @@ class MainActivity : Activity() {
             registerReceiver(packageReceiver, filter)
         }
         if (pager.currentItem == 0) blackHole.start() else blackHole.stop()
+        updateCoords()
+        updateModules()
         reloadApps()
     }
 
@@ -375,6 +504,10 @@ class MainActivity : Activity() {
 
     private fun toast(text: String) {
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val REQ_LOCATION = 1001
     }
 
     private class PagesAdapter(private val pages: List<View>) :
