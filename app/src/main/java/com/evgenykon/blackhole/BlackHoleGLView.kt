@@ -497,12 +497,12 @@ void main() {
                              + (fbm2(rp * 1.05) - 0.5) * 0.45;
                 u += ragged * u * u * 0.75;
 
-                float rings = fbm3(vec2(rr * 9.0, spin * 1.30));
-                float rings2 = fbm2(vec2(rr * 24.0, spin * 0.80));
-                float blobs = fbm2(rp * 1.2);
-                float turb = rings * 0.46 + rings2 * 0.32 + blobs * 0.22;
-                float dens = 0.72 * (0.55 + 0.60 * smoothstep(0.28, 0.72, turb));
-                float f1 = mix(0.65, 1.0, rings2);
+                float rings = fbm3(vec2(rr * 5.0, spin * 1.30));
+                float rings2 = fbm2(vec2(rr * 11.0, spin * 0.80));
+                float blobs = fbm2(rp * 0.9);
+                float turb = rings * 0.44 + rings2 * 0.18 + blobs * 0.20;
+                float dens = 0.72 * (0.62 + 0.45 * smoothstep(0.26, 0.78, turb));
+                float f1 = mix(0.75, 1.0, rings2);
 
                 float radial = smoothstep(0.0, 0.03, u) * (1.0 - smoothstep(0.55, 1.0, u));
                 dens *= radial;

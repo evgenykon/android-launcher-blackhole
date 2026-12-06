@@ -5,17 +5,18 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
 /**
- * Число спутников в фиксе и направление устройства (heading).
- * Спутники — через GnssStatus, heading — через rotation vector (компас).
+ * Высота над уровнем моря и направление устройства (heading).
+ * Высота — из GPS-фикса, heading — rotation vector (компас).
  */
-class Compass(context: Context, private val onUpdate: (String) -> Unit) : SensorEventListener {
+class Compass(context: Context, private val onUpdate: (String) -> Unit) : SensorEventListener, LocationListener {
 
     private val appContext = context.applicationContext
     private val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -23,22 +24,11 @@ class Compass(context: Context, private val onUpdate: (String) -> Unit) : Sensor
     private val locationManager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private val main = Handler(Looper.getMainLooper())
 
-    private var satellites = 0
+    private var altitude = Int.MIN_VALUE
     private var heading = -1
     private var running = false
     private val matrix = FloatArray(9)
     private val orientation = FloatArray(3)
-
-    private val gnssCallback = object : GnssStatus.Callback() {
-        override fun onSatelliteStatusChanged(status: GnssStatus) {
-            var used = 0
-            for (i in 0 until status.satelliteCount) {
-                if (status.usedInFix(i)) used++
-            }
-            satellites = used
-            publish()
-        }
-    }
 
     fun start() {
         if (running) return
@@ -46,12 +36,13 @@ class Compass(context: Context, private val onUpdate: (String) -> Unit) : Sensor
         rotationSensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                locationManager?.registerGnssStatusCallback(gnssCallback, main)
-            } catch (e: Exception) {
-                // нет разрешения или провайдер недоступен
-            }
+        try {
+            locationManager?.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, 2000L, 0f, this, main.looper
+            )
+            locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { applyLocation(it) }
+        } catch (e: Exception) {
+            // нет разрешения или провайдер отключён
         }
         publish()
     }
@@ -60,12 +51,10 @@ class Compass(context: Context, private val onUpdate: (String) -> Unit) : Sensor
         if (!running) return
         running = false
         sensorManager?.unregisterListener(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                locationManager?.unregisterGnssStatusCallback(gnssCallback)
-            } catch (e: Exception) {
-                // ignore
-            }
+        try {
+            locationManager?.removeUpdates(this)
+        } catch (e: Exception) {
+            // ignore
         }
     }
 
@@ -81,15 +70,24 @@ class Compass(context: Context, private val onUpdate: (String) -> Unit) : Sensor
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
+    override fun onLocationChanged(location: Location) {
+        applyLocation(location)
+        publish()
+    }
+
+    private fun applyLocation(location: Location) {
+        if (location.hasAltitude()) altitude = location.altitude.toInt()
+    }
+
     private var lastPublishAt = 0L
 
     private fun publish() {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastPublishAt < 200) return
         lastPublishAt = now
-        val satLine = if (satellites > 0) "$satellites sats" else "— sats"
+        val altLine = if (altitude != Int.MIN_VALUE) "$altitude m" else "— m"
         val headingLine = if (heading >= 0) "${heading}° ${cardinal(heading)}" else "—°"
-        onUpdate(satLine + "\n" + headingLine)
+        onUpdate(altLine + "\n" + headingLine)
     }
 
     private fun cardinal(degrees: Int): String = when {
