@@ -33,15 +33,17 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager2.widget.ViewPager2
+import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,7 +51,6 @@ import kotlin.math.abs
 
 class MainActivity : Activity() {
 
-    private lateinit var pager: ViewPager2
     private lateinit var blackHole: BlackHoleGLView
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -59,10 +60,20 @@ class MainActivity : Activity() {
     private lateinit var modes: LinearLayout
     private lateinit var clockBlock: LinearLayout
     private lateinit var hintBlock: View
+    private lateinit var rootLayout: FrameLayout
+    private lateinit var homePage: View
+    private lateinit var drawerRoot: View
+    private lateinit var sheet: View
+    private lateinit var sheetScrim: View
     private lateinit var drawerHeader: LinearLayout
     private lateinit var appList: RecyclerView
     private lateinit var search: EditText
     private lateinit var empty: TextView
+    private lateinit var drawerCustomize: android.widget.ImageView
+    private lateinit var groupStore: GroupStore
+    private var hiddenApps: Set<String> = emptySet()
+    private var touchDownX = 0f
+    private var touchDownY = 0f
     private lateinit var appCount: TextView
 
     private lateinit var repository: AppRepository
@@ -106,58 +117,84 @@ class MainActivity : Activity() {
             )
 
         setContentView(R.layout.activity_main)
+        rootLayout = findViewById(R.id.root)
 
-        pager = findViewById(R.id.pager)
-        pager.orientation = ViewPager2.ORIENTATION_VERTICAL
-        pager.offscreenPageLimit = 1
+        homePage = layoutInflater.inflate(R.layout.page_home, rootLayout, false)
+        drawerRoot = layoutInflater.inflate(R.layout.page_drawer, rootLayout, false)
+        rootLayout.addView(homePage)
+        rootLayout.addView(drawerRoot)
 
-        val homePage = layoutInflater.inflate(R.layout.page_home, pager, false)
-        val drawerPage = layoutInflater.inflate(R.layout.page_drawer, pager, false)
-        pager.adapter = PagesAdapter(listOf(homePage, drawerPage))
+        sheet = drawerRoot.findViewById(R.id.sheet)
+        sheetScrim = drawerRoot.findViewById(R.id.sheetScrim)
+        sheetScrim.setOnClickListener { closeDrawer() }
 
         bindHome(homePage)
-        bindDrawer(drawerPage)
+        bindDrawer(drawerRoot)
 
         repository = AppRepository(this)
+        groupStore = GroupStore(this)
         adapter = AppListAdapter(
             repository,
             onClick = { entry -> launchApp(entry) },
-            onLongClick = { entry -> showAppDialog(entry) }
+            onLongClick = { entry -> showAppDialog(entry) },
+            onAddCategory = { },
+            onDeleteGroup = { }
         )
         quickGrid.attach(repository)
-        appList.layoutManager = LinearLayoutManager(this)
+
+        val gridLayout = GridLayoutManager(this, 2)
+        gridLayout.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int =
+                if (adapter.isHeader(position)) 2 else 1
+        }
+        appList.layoutManager = gridLayout
         appList.adapter = adapter
         appList.itemAnimator = null
         appList.setHasFixedSize(true)
 
-        // Главный экран остаётся на месте и притухает, а список приложений
-        // наезжает на него снизу — без «падения камеры в чёрную дыру».
-        pager.setPageTransformer { page, position ->
-            if (page.id == R.id.homeRoot) {
-                page.translationY = -position * page.height
-                page.alpha = (1f + position * 0.45f).coerceIn(0.45f, 1f)
-            } else {
-                page.translationY = 0f
-                page.alpha = 1f
-            }
+        applyInsets(homePage, drawerRoot)
+        // Панель занимает 80% высоты и ждёт за нижней границей экрана.
+        sheet.post {
+            val params = sheet.layoutParams
+            params.height = (resources.displayMetrics.heightPixels * 0.8f).toInt()
+            sheet.layoutParams = params
+            sheet.translationY = params.height.toFloat()
         }
-
-        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                if (position == 0) {
-                    blackHole.start()
-                    search.clearFocus()
-                    hideKeyboard()
-                } else {
-                    blackHole.stop()
-                }
-            }
-        })
-
-        applyInsets(homePage, drawerPage)
-        // Лаунчер всегда открывается на главном экране.
-        pager.setCurrentItem(0, false)
         reloadApps()
+    }
+
+    // ------------------------------------------------------------- drawer
+
+    private fun openDrawer() {
+        if (drawerRoot.visibility == View.VISIBLE) return
+        drawerRoot.visibility = View.VISIBLE
+        blackHole.stop()
+        sheetScrim.alpha = 0f
+        sheet.post {
+            sheet.translationY = sheet.height.toFloat()
+            sheetScrim.animate().alpha(1f).setDuration(200).start()
+            sheet.animate()
+                .translationY(0f)
+                .setDuration(260)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                .start()
+        }
+    }
+
+    private fun closeDrawer() {
+        if (drawerRoot.visibility != View.VISIBLE) return
+        search.clearFocus()
+        hideKeyboard()
+        sheetScrim.animate().alpha(0f).setDuration(180).start()
+        sheet.animate()
+            .translationY(sheet.height.toFloat())
+            .setDuration(220)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction {
+                drawerRoot.visibility = View.GONE
+                blackHole.start()
+            }
+            .start()
     }
 
     private fun bindHome(homePage: View) {
@@ -172,13 +209,25 @@ class MainActivity : Activity() {
         hintBlock = homePage.findViewById(R.id.hintBlock)
         quickGrid = homePage.findViewById(R.id.quickGrid)
 
-        hintBlock.setOnClickListener { pager.setCurrentItem(1, true) }
+        hintBlock.setOnClickListener { openDrawer() }
         homePage.setOnTouchListener { view, event ->
-            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                val radius = minOf(view.width, view.height) * 0.22f
-                val dx = event.x - view.width / 2f
-                val dy = event.y - view.height / 2f
-                if (dx * dx + dy * dy <= radius * radius) quickGrid.open()
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    touchDownX = event.x
+                    touchDownY = event.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dxTotal = event.x - touchDownX
+                    val dyTotal = touchDownY - event.y
+                    if (dyTotal > dp(70) && kotlin.math.abs(dxTotal) < dp(120)) {
+                        openDrawer()
+                    } else {
+                        val radius = minOf(view.width, view.height) * 0.22f
+                        val dx = event.x - view.width / 2f
+                        val dy = event.y - view.height / 2f
+                        if (dx * dx + dy * dy <= radius * radius) quickGrid.open()
+                    }
+                }
             }
             false
         }
@@ -194,6 +243,20 @@ class MainActivity : Activity() {
         appList = drawerPage.findViewById(R.id.appList)
         search = drawerPage.findViewById(R.id.search)
         empty = drawerPage.findViewById(R.id.empty)
+        drawerCustomize = drawerPage.findViewById(R.id.drawerCustomize)
+        drawerCustomize.setOnClickListener { openEditor() }
+        var headerDownY = 0f
+        drawerHeader.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> headerDownY = event.rawY
+                android.view.MotionEvent.ACTION_UP ->
+                    if (event.rawY - headerDownY > dp(60)) closeDrawer()
+            }
+            false
+        }
+        hiddenApps = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getString(KEY_HIDDEN, "")
+            .orEmpty().split("\n").filter { it.isNotBlank() }.toSet()
         appCount = drawerPage.findViewById(R.id.appCount)
 
         search.addTextChangedListener(object : TextWatcher {
@@ -215,7 +278,7 @@ class MainActivity : Activity() {
         }
         ViewCompat.setOnApplyWindowInsetsListener(drawerPage) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            drawerHeader.updatePadding(top = bars.top + dp(14))
+            drawerHeader.updatePadding(top = dp(16))
             appList.updatePadding(bottom = bars.bottom + dp(26))
             insets
         }
@@ -301,22 +364,48 @@ class MainActivity : Activity() {
 
     private fun render(query: String) {
         val q = query.trim()
+        val all = groups.flatMap { it.apps }.distinctBy { it.key() }
+        val visible = all.filter {
+            it.key() !in hiddenApps && (q.isEmpty() || it.label.contains(q, ignoreCase = true))
+        }
+
+        val buckets = LinkedHashMap<String, MutableList<AppEntry>>()
+        groupStore.groupNames().forEach { buckets[it] = ArrayList() }
+        for (app in visible) {
+            val name = groupStore.groupOf(app.key()) ?: GroupStore.groupForCategory(app.category)
+            val target = if (buckets.containsKey(name)) name else GroupStore.FALLBACK
+            buckets.getValue(target).add(app)
+        }
+
+        val collator = Collator.getInstance(Locale("ru"))
         val items = ArrayList<DrawerItem>(256)
         var found = 0
-        for (group in groups) {
-            val matched = if (q.isEmpty()) {
-                group.apps
-            } else {
-                group.apps.filter { it.label.contains(q, ignoreCase = true) }
-            }
-            if (matched.isEmpty()) continue
-            found += matched.size
-            items.add(DrawerItem.Header(group.title))
-            matched.forEach { items.add(DrawerItem.App(it)) }
+        for (entry in buckets) {
+            val apps = entry.value
+            val isEmpty = apps.isEmpty()
+            // пустые группы показываем только в режиме правки и только созданные вручную
+            if (isEmpty) continue
+            apps.sortWith { a, b -> collator.compare(a.label, b.label) }
+            items.add(DrawerItem.Header(entry.key))
+            apps.forEach { items.add(DrawerItem.App(it)) }
+            found += apps.size
         }
+
+        appCount.text = all.size.toString()
         adapter.submit(items)
-        empty.visibility = if (found == 0) View.VISIBLE else View.GONE
-        appList.visibility = if (found == 0) View.INVISIBLE else View.VISIBLE
+        empty.visibility = if (found == 0 && q.isNotEmpty()) View.VISIBLE else View.GONE
+        appList.visibility = View.VISIBLE
+    }
+
+    private fun AppEntry.key() = "$packageName/$activityName"
+
+    /** Редактор списка: отдельное окно со своим drag&drop. */
+    private fun openEditor() {
+        val all = groups.flatMap { it.apps }.distinctBy { it.key() }
+        if (all.isEmpty()) return
+        DrawerEditorDialog(this, repository, groupStore, all) {
+            render(search.text?.toString().orEmpty())
+        }.show()
     }
 
     private fun launchApp(entry: AppEntry) {
@@ -367,7 +456,7 @@ class MainActivity : Activity() {
                 )
             ) { _, which ->
                 when (which) {
-                    0 -> pager.setCurrentItem(1, true)
+                    0 -> openDrawer()
                     1 -> openHomeSettings()
                     else -> startActivity(Intent(this, LockScreenActivity::class.java))
                 }
@@ -411,7 +500,7 @@ class MainActivity : Activity() {
         } else {
             registerReceiver(packageReceiver, filter)
         }
-        if (pager.currentItem == 0) blackHole.start() else blackHole.stop()
+        if (drawerRoot.visibility == View.VISIBLE) blackHole.stop() else blackHole.start()
         updateCoords()
         updateModules()
         reloadApps()
@@ -431,9 +520,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Нажали Home, будучи в списке приложений — возвращаемся на главный экран.
-        if (pager.currentItem != 0) {
-            pager.setCurrentItem(0, false)
-        }
+        closeDrawer()
     }
 
     override fun onBackPressed() {
@@ -441,8 +528,8 @@ class MainActivity : Activity() {
             quickGrid.close()
             return
         }
-        if (pager.currentItem != 0) {
-            pager.setCurrentItem(0, true)
+        if (drawerRoot.visibility == View.VISIBLE) {
+            closeDrawer()
             return
         }
         @Suppress("DEPRECATION")
@@ -464,23 +551,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_LOCATION = 1001
-    }
-
-    private class PagesAdapter(private val pages: List<View>) :
-        RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-        class PageHolder(view: View) : RecyclerView.ViewHolder(view)
-
-        override fun getItemCount(): Int = pages.size
-
-        override fun getItemViewType(position: Int): Int = position
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val view = pages[viewType]
-            (view.parent as? ViewGroup)?.removeView(view)
-            return PageHolder(view)
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+        private const val PREFS = "launcher"
+        private const val KEY_HIDDEN = "drawer_hidden"
     }
 }

@@ -168,6 +168,18 @@ class QuickGridOverlay @JvmOverloads constructor(
 ) : FrameLayout(context, attrs) {
 
     private val mist = MistCircleView(context)
+    private val content = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+    }
+    private val customizeButton = ImageView(context).apply {
+        setImageResource(R.drawable.ic_customize)
+        background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_round_button)
+        alpha = 0.55f
+        scaleType = ImageView.ScaleType.CENTER
+        setPadding((8 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(),
+                   (8 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt())
+    }
     private val grid = GridLayout(context).apply {
         columnCount = COLUMNS
         rowCount = ROWS
@@ -188,10 +200,28 @@ class QuickGridOverlay @JvmOverloads constructor(
 
     init {
         addView(mist, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(
+
+        content.addView(
             grid,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val buttonSize = (34 * density).toInt()
+        content.addView(
+            customizeButton,
+            LinearLayout.LayoutParams(buttonSize, buttonSize).apply {
+                topMargin = (10 * density).toInt()
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        )
+        customizeButton.setOnClickListener { openPicker() }
+
+        addView(
+            content,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
-                val pad = (26 * density).toInt()
+                val pad = (18 * density).toInt()
                 setMargins(pad, pad, pad, pad)
             }
         )
@@ -249,7 +279,7 @@ class QuickGridOverlay @JvmOverloads constructor(
             val cell = Cell(box, icon, label)
             box.setOnClickListener { onCellClick(cell) }
             box.setOnLongClickListener {
-                chooseApp(cell)
+                openPicker()
                 true
             }
             cells.add(cell)
@@ -257,16 +287,27 @@ class QuickGridOverlay @JvmOverloads constructor(
     }
 
     private fun loadSlots() {
-        for (i in 0 until SLOTS) {
-            val key = prefs.getString(slotKey(i), null)
-            val entry = if (key != null) {
-                allApps.firstOrNull { "${it.packageName}/${it.activityName}" == key }
-            } else {
-                // по умолчанию первые 16 приложений по алфавиту
-                allApps.getOrNull(i)
-            }
-            bindCell(cells[i], entry)
+        val saved = prefs.getString(KEY_SELECTED, null)
+        val chosen = if (saved.isNullOrEmpty()) {
+            allApps.take(SLOTS)
+        } else {
+            saved.split("\n").mapNotNull { key -> allApps.firstOrNull { it.key() == key } }
         }
+        for (i in 0 until SLOTS) bindCell(cells[i], chosen.getOrNull(i))
+    }
+
+    private fun AppEntry.key() = "$packageName/$activityName"
+
+    private fun openPicker() {
+        val repo = repository ?: return
+        if (allApps.isEmpty()) return
+        val current = cells.mapNotNull { it.entry }.map { it.key() }
+        QuickGridPicker(context, allApps, repo, current, SLOTS) { chosen ->
+            prefs.edit()
+                .putString(KEY_SELECTED, chosen.joinToString("\n") { it.key() })
+                .apply()
+            for (i in 0 until SLOTS) bindCell(cells[i], chosen.getOrNull(i))
+        }.show()
     }
 
     private fun bindCell(cell: Cell, entry: AppEntry?) {
@@ -288,7 +329,7 @@ class QuickGridOverlay @JvmOverloads constructor(
     private fun onCellClick(cell: Cell) {
         val entry = cell.entry
         if (entry == null) {
-            chooseApp(cell)
+            openPicker()
             return
         }
         val intent = Intent(Intent.ACTION_MAIN)
@@ -304,36 +345,6 @@ class QuickGridOverlay @JvmOverloads constructor(
         }
     }
 
-    private fun chooseApp(cell: Cell) {
-        if (allApps.isEmpty()) return
-        val labels = ArrayList<String>(allApps.size + 1)
-        labels.add("Очистить ячейку")
-        allApps.forEach { labels.add(it.label) }
-        AlertDialog.Builder(context)
-            .setTitle("Выбрать приложение")
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (which == 0) {
-                    bindCell(cell, null)
-                    saveSlot(cells.indexOf(cell), null)
-                } else {
-                    val entry = allApps[which - 1]
-                    bindCell(cell, entry)
-                    saveSlot(cells.indexOf(cell), entry)
-                }
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
-
-    private fun saveSlot(index: Int, entry: AppEntry?) {
-        prefs.edit().apply {
-            if (entry == null) remove(slotKey(index))
-            else putString(slotKey(index), "${entry.packageName}/${entry.activityName}")
-        }.apply()
-    }
-
-    private fun slotKey(index: Int) = "slot_$index"
-
     // ------------------------------------------------------------- animation
 
     fun open() {
@@ -346,8 +357,8 @@ class QuickGridOverlay @JvmOverloads constructor(
             cell.root.scaleX = 0.8f
             cell.root.scaleY = 0.8f
         }
-        grid.alpha = 1f
-        grid.visibility = VISIBLE
+        content.alpha = 1f
+        content.visibility = VISIBLE
         visibility = VISIBLE
         post { startOpening() }
     }
@@ -378,12 +389,12 @@ class QuickGridOverlay @JvmOverloads constructor(
         isOpen = false
         grid.removeCallbacks(shrink)
         // Сначала полностью гаснет сетка, и только потом сжимается круг.
-        grid.animate()
+        content.animate()
             .alpha(0f)
             .setDuration(90L)
             .withEndAction {
-                grid.visibility = INVISIBLE
-                grid.alpha = 1f
+                content.visibility = INVISIBLE
+                content.alpha = 1f
                 shrink.run()
             }
             .start()
@@ -424,6 +435,7 @@ class QuickGridOverlay @JvmOverloads constructor(
 
     companion object {
         private const val PREFS = "quick_grid"
+        private const val KEY_SELECTED = "selected"
         private const val COLUMNS = 4
         private const val ROWS = 4
         private const val SLOTS = COLUMNS * ROWS

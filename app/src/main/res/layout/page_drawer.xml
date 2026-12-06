@@ -1,12 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Шторка приложений: скрим на весь экран + панель на 80% высоты. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/drawerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:clickable="true"
+    android:focusable="true"
+    android:visibility="gone">
 
-    <LinearLayout
+    <View
+        android:id="@+id/sheetScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="#7A000000" />
+
+    <LinearLayout
+        android:id="@+id/sheet"
+        android:layout_width="match_parent"
+        android:layout_height="640dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_sheet"
         android:orientation="vertical">
 
         <LinearLayout
@@ -16,9 +29,9 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="24dp"
-            android:paddingTop="22dp"
+            android:paddingTop="18dp"
             android:paddingEnd="24dp"
-            android:paddingBottom="10dp">
+            android:paddingBottom="8dp">
 
             <TextView
                 android:layout_width="0dp"
@@ -38,25 +51,45 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/search"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:layout_marginStart="24dp"
             android:layout_marginTop="2dp"
-            android:layout_marginEnd="24dp"
-            android:background="@drawable/bg_search"
+            android:layout_marginEnd="18dp"
             android:gravity="center_vertical"
-            android:hint="@string/search_hint"
-            android:imeOptions="actionSearch"
-            android:inputType="text"
-            android:maxLines="1"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:singleLine="true"
-            android:textColor="@color/text_white"
-            android:textColorHint="@color/text_dim"
-            android:textSize="14sp" />
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/search"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search"
+                android:gravity="center_vertical"
+                android:hint="@string/search_hint"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:singleLine="true"
+                android:textColor="@color/text_white"
+                android:textColorHint="@color/text_dim"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:id="@+id/drawerCustomize"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:alpha="0.55"
+                android:background="@drawable/bg_round_button"
+                android:contentDescription="Настроить список"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_customize" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -86,5 +119,4 @@
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
-
 </FrameLayout>
