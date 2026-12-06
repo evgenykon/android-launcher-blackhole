@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
-    <com.evgenykon.blackhole.BlackHoleView
+    <com.evgenykon.blackhole.BlackHoleGLView
         android:id="@+id/blackHole"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

@@ -39,7 +39,7 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private lateinit var pager: ViewPager2
-    private lateinit var blackHole: BlackHoleView
+    private lateinit var blackHole: BlackHoleGLView
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var clockBlock: LinearLayout
@@ -334,6 +334,14 @@ class MainActivity : Activity() {
             unregisterReceiver(packageReceiver)
         } catch (e: IllegalArgumentException) {
             // уже отписались
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Нажали Home, будучи в списке приложений — возвращаемся на главный экран.
+        if (pager.currentItem != 0) {
+            pager.setCurrentItem(0, false)
         }
     }
 
