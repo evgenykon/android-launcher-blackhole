@@ -79,6 +79,18 @@
                 android:textSize="14sp" />
 
             <ImageView
+                android:id="@+id/drawerWallpaper"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:alpha="0.55"
+                android:background="@drawable/bg_round_button"
+                android:contentDescription="Обои"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_wallpaper" />
+
+            <ImageView
                 android:id="@+id/drawerCustomize"
                 android:layout_width="42dp"
                 android:layout_height="42dp"

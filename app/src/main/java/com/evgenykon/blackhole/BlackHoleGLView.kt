@@ -382,7 +382,7 @@ class BlackHoleGLView @JvmOverloads constructor(
         private const val SHAKE_THRESHOLD = 2.2f
         private const val SHAKE_COOLDOWN_MS = 240L
 
-        private const val VERTEX_SHADER = """
+        const val VERTEX_SHADER = """
 attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 """
@@ -403,7 +403,7 @@ uniform sampler2D uTex;
 void main() { gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.0); }
 """
 
-        private const val FRAGMENT_SHADER = """
+        const val FRAGMENT_SHADER = """
 precision highp float;
 
 uniform vec2 uRes;

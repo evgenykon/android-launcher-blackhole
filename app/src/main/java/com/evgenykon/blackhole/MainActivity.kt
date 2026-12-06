@@ -263,6 +263,9 @@ class MainActivity : Activity() {
         empty = drawerPage.findViewById(R.id.empty)
         drawerCustomize = drawerPage.findViewById(R.id.drawerCustomize)
         drawerCustomize.setOnClickListener { openEditor() }
+        drawerPage.findViewById<ImageView>(R.id.drawerWallpaper).setOnClickListener {
+            WallpaperDialog(this).show()
+        }
         var headerDownY = 0f
         drawerHeader.setOnTouchListener { _, event ->
             when (event.actionMasked) {
