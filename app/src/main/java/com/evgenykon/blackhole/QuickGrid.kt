@@ -340,6 +340,14 @@ class QuickGridOverlay @JvmOverloads constructor(
         if (isOpen) return
         isOpen = true
         grid.removeCallbacks(shrink)
+        // Значки прячем ДО показа оверлея, иначе первый кадр рисует их полностью.
+        for (cell in cells) {
+            cell.root.alpha = 0f
+            cell.root.scaleX = 0.8f
+            cell.root.scaleY = 0.8f
+        }
+        grid.alpha = 1f
+        grid.visibility = VISIBLE
         visibility = VISIBLE
         post { startOpening() }
     }
@@ -369,16 +377,16 @@ class QuickGridOverlay @JvmOverloads constructor(
         if (!isOpen) return
         isOpen = false
         grid.removeCallbacks(shrink)
-        // Сначала гаснут значки, и только потом сжимается круг.
-        for (cell in cells) {
-            cell.root.animate()
-                .alpha(0f)
-                .scaleX(0.86f)
-                .scaleY(0.86f)
-                .setDuration(110L)
-                .start()
-        }
-        grid.postDelayed(shrink, 120L)
+        // Сначала полностью гаснет сетка, и только потом сжимается круг.
+        grid.animate()
+            .alpha(0f)
+            .setDuration(90L)
+            .withEndAction {
+                grid.visibility = INVISIBLE
+                grid.alpha = 1f
+                shrink.run()
+            }
+            .start()
     }
 
     private val shrink = Runnable {
