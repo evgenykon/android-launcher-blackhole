@@ -222,7 +222,8 @@ class QuickGridOverlay @JvmOverloads constructor(
             content,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
                 val pad = (18 * density).toInt()
-                setMargins(pad, pad, pad, pad)
+                // сетка смещена вниз: сверху тень шире, значки не должны её задевать
+                setMargins(pad, pad + (26 * density).toInt(), pad, pad)
             }
         )
         visibility = GONE

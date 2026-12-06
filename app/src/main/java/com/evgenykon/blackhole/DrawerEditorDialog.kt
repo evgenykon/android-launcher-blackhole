@@ -71,6 +71,14 @@ class DrawerEditorDialog(
         list.adapter = adapter
         list.setHasFixedSize(false)
 
+        adapter.onInsert = { group ->
+            val key = adapter.selectedKey
+            if (key != null) {
+                store.assign(key, group)
+                adapter.select(null)
+                rebuild()
+            }
+        }
         attachDrag()
         rebuild()
 
@@ -129,6 +137,7 @@ class DrawerEditorDialog(
                 val item = adapter.itemAt(position) as? DrawerItem.App ?: return
                 val group = adapter.groupAt(position) ?: return
                 store.assign(key(item.entry), group)
+                adapter.select(null)
                 rebuild()
             }
         }

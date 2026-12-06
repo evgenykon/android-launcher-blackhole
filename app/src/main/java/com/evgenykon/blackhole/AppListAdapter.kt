@@ -26,6 +26,13 @@ class AppListAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = ArrayList<DrawerItem>(256)
+    private val selectionBackground: GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 12f
+        setColor(Color.parseColor("#1FC9A227"))
+        setStroke(2, Color.parseColor("#FFC9A227"))
+    }
+
     private val placeholder: GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = 10f
@@ -41,6 +48,20 @@ class AppListAdapter(
             field = value
             notifyDataSetChanged()
         }
+
+    /** Ключ выделенного приложения (package/activity) в режиме редактирования. */
+    var selectedKey: String? = null
+        private set
+
+    /** Нажали «Вставить» у категории. */
+    var onInsert: ((String) -> Unit)? = null
+
+    fun select(key: String?) {
+        selectedKey = key
+        notifyDataSetChanged()
+    }
+
+    private fun keyOf(entry: AppEntry) = entry.packageName + "/" + entry.activityName
 
     fun submit(newItems: List<DrawerItem>) {
         items.clear()
@@ -122,12 +143,17 @@ class AppListAdapter(
     private inner class HeaderHolder(view: View) : RecyclerView.ViewHolder(view) {
         val title: TextView = view.findViewById(R.id.groupTitle)
         private val delete: ImageView = view.findViewById(R.id.groupDelete)
+        private val insert: TextView = view.findViewById(R.id.groupInsert)
 
         fun bind(name: String) {
             title.text = name
             val canDelete = editMode && name != GroupStore.FALLBACK
             delete.visibility = if (canDelete) View.VISIBLE else View.GONE
             delete.setOnClickListener { if (canDelete) onDeleteGroup(name) }
+
+            val canInsert = editMode && selectedKey != null
+            insert.visibility = if (canInsert) View.VISIBLE else View.GONE
+            insert.setOnClickListener { if (canInsert) onInsert?.invoke(name) }
         }
     }
 
@@ -141,17 +167,28 @@ class AppListAdapter(
         init {
             view.setOnClickListener {
                 val entry = view.tag as? AppEntry ?: return@setOnClickListener
-                onClick(entry)
+                if (editMode) {
+                    val key = keyOf(entry)
+                    select(if (selectedKey == key) null else key)
+                } else {
+                    onClick(entry)
+                }
             }
             view.setOnLongClickListener {
                 val entry = view.tag as? AppEntry ?: return@setOnLongClickListener false
-                onLongClick(entry)
+                if (editMode) {
+                    val key = keyOf(entry)
+                    select(if (selectedKey == key) null else key)
+                } else {
+                    onLongClick(entry)
+                }
                 true
             }
         }
 
         fun bind(entry: AppEntry) {
             itemView.tag = entry
+            itemView.background = if (editMode && selectedKey == keyOf(entry)) selectionBackground else null
             handle.visibility = if (editMode) View.VISIBLE else View.GONE
             handle.setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {

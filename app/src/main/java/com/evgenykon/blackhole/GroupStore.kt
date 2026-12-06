@@ -30,8 +30,13 @@ class GroupStore(context: Context) {
     }
 
     /** «Без категории» всегда первая — в ней всё, что не разложено вручную. */
-    fun groupNames(): List<String> =
-        listOf(FALLBACK) + DEFAULT_GROUPS.filter { it !in hiddenGroups } + userGroups
+    fun groupNames(): List<String> {
+        val collator = java.text.Collator.getInstance(java.util.Locale("ru"))
+        val rest = (DEFAULT_GROUPS.filter { it !in hiddenGroups } + userGroups)
+            .distinct()
+            .sortedWith { a, b -> collator.compare(a, b) }
+        return listOf(FALLBACK) + rest
+    }
 
     fun groupOf(key: String): String? = assignments[key]
 

@@ -29,6 +29,22 @@
             android:textColor="@color/gold_soft"
             android:textSize="11sp" />
 
+        <TextView
+            android:id="@+id/groupInsert"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_round_button"
+            android:gravity="center"
+            android:letterSpacing="0.12"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="ВСТАВИТЬ"
+            android:textColor="@color/gold_soft"
+            android:textSize="10sp"
+            android:visibility="gone" />
+
         <ImageView
             android:id="@+id/groupDelete"
             android:layout_width="30dp"
