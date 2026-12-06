@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var blackHole: BlackHoleGLView
     private lateinit var clock: TextView
     private lateinit var date: TextView
+    private lateinit var quickGrid: QuickGridOverlay
     private lateinit var coords: TextView
     private lateinit var modules: LinearLayout
     private lateinit var modes: LinearLayout
@@ -123,6 +124,7 @@ class MainActivity : Activity() {
             onClick = { entry -> launchApp(entry) },
             onLongClick = { entry -> showAppDialog(entry) }
         )
+        quickGrid.attach(repository)
         appList.layoutManager = LinearLayoutManager(this)
         appList.adapter = adapter
         appList.itemAnimator = null
@@ -168,8 +170,18 @@ class MainActivity : Activity() {
         ensureLocationPermission()
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
+        quickGrid = homePage.findViewById(R.id.quickGrid)
 
         hintBlock.setOnClickListener { pager.setCurrentItem(1, true) }
+        homePage.setOnTouchListener { view, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                val radius = minOf(view.width, view.height) * 0.22f
+                val dx = event.x - view.width / 2f
+                val dy = event.y - view.height / 2f
+                if (dx * dx + dy * dy <= radius * radius) quickGrid.open()
+            }
+            false
+        }
         homePage.setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             showHomeDialog()
@@ -267,111 +279,13 @@ class MainActivity : Activity() {
     /** Декоративные координаты: последняя известная точка, без активного GPS. */
     private fun updateCoords() {
         if (!::coords.isInitialized) return
-        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        var best: Location? = null
-        if (manager != null) {
-            for (provider in LOCATION_PROVIDERS) {
-                val location = try {
-                    manager.getLastKnownLocation(provider)
-                } catch (e: SecurityException) {
-                    null
-                } catch (e: Exception) {
-                    null
-                }
-                if (location != null && (best == null || location.time > best!!.time)) {
-                    best = location
-                }
-            }
-        }
-        val location = best
-        if (location == null) {
-            coords.visibility = View.GONE
-            return
-        }
-        val lat = String.format(Locale.US, "%.3f", abs(location.latitude))
-        val lon = String.format(Locale.US, "%.3f", abs(location.longitude))
-        val latSuffix = if (location.latitude >= 0) "N" else "S"
-        val lonSuffix = if (location.longitude >= 0) "E" else "W"
-        coords.text = lat + latSuffix + "\n" + lon + lonSuffix
-        coords.visibility = View.VISIBLE
+        Telemetry.updateCoords(this, coords)
     }
 
-    /** Иконки активных модулей: Wi-Fi, мобильные данные, Bluetooth, NFC. */
+    /** Иконки активных модулей и режимов — общая логика с экраном блокировки. */
     private fun updateModules() {
         if (!::modules.isInitialized) return
-        modules.removeAllViews()
-        modes.removeAllViews()
-
-        val density = resources.displayMetrics.density
-        val iconSize = (13 * density).toInt()
-        val gap = (5 * density).toInt()
-
-        fun icon(iconRes: Int): ImageView {
-            val view = ImageView(this)
-            view.setImageResource(iconRes)
-            view.alpha = 0.45f
-            view.imageTintList = ColorStateList.valueOf(0xFFEDE6D6.toInt())
-            val params = LinearLayout.LayoutParams(iconSize, iconSize)
-            params.marginStart = gap
-            view.layoutParams = params
-            return view
-        }
-
-        fun add(iconRes: Int) {
-            modules.addView(icon(iconRes))
-        }
-
-        fun addMode(iconRes: Int) {
-            modes.addView(icon(iconRes))
-        }
-
-        val capabilities = try {
-            val manager = getSystemService(ConnectivityManager::class.java)
-            manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
-        } catch (e: Exception) {
-            null
-        }
-        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-            add(R.drawable.ic_mod_wifi)
-        }
-        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) {
-            add(R.drawable.ic_mod_cellular)
-        }
-        val bluetoothOn = try {
-            Settings.Global.getInt(contentResolver, "bluetooth_on", 0) == 1
-        } catch (e: Exception) {
-            false
-        }
-        if (bluetoothOn) add(R.drawable.ic_mod_bluetooth)
-
-        val nfcEnabled = try {
-            NfcAdapter.getDefaultAdapter(this)?.isEnabled == true
-        } catch (e: Exception) {
-            false
-        }
-        if (nfcEnabled) add(R.drawable.ic_mod_nfc)
-
-        // Режимы устройства: авиарежим, «не беспокоить», экономия заряда.
-        val airplaneOn = try {
-            Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
-        } catch (e: Exception) {
-            false
-        }
-        if (airplaneOn) addMode(R.drawable.ic_mode_airplane)
-
-        val dndOn = try {
-            Settings.Global.getInt(contentResolver, "zen_mode", 0) != 0
-        } catch (e: Exception) {
-            false
-        }
-        if (dndOn) addMode(R.drawable.ic_mode_dnd)
-
-        val batterySaverOn = try {
-            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
-        } catch (e: Exception) {
-            false
-        }
-        if (batterySaverOn) addMode(R.drawable.ic_mode_battery_saver)
+        Telemetry.updateIcons(this, modules, modes)
     }
 
     // ---------------------------------------------------------------- apps
@@ -446,12 +360,16 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.home_dialog_title)
             .setItems(
-                arrayOf(getString(R.string.open_apps), getString(R.string.choose_home))
+                arrayOf(
+                    getString(R.string.open_apps),
+                    getString(R.string.choose_home),
+                    "Экран блокировки"
+                )
             ) { _, which ->
-                if (which == 0) {
-                    pager.setCurrentItem(1, true)
-                } else {
-                    openHomeSettings()
+                when (which) {
+                    0 -> pager.setCurrentItem(1, true)
+                    1 -> openHomeSettings()
+                    else -> startActivity(Intent(this, LockScreenActivity::class.java))
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -519,6 +437,10 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if (quickGrid.isOpen) {
+            quickGrid.close()
+            return
+        }
         if (pager.currentItem != 0) {
             pager.setCurrentItem(0, true)
             return

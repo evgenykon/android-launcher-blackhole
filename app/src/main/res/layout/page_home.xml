@@ -82,6 +82,12 @@
             android:orientation="horizontal" />
     </LinearLayout>
 
+    <com.evgenykon.blackhole.QuickGridOverlay
+        android:id="@+id/quickGrid"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <!-- Невидимая зона у нижнего края: тап открывает список приложений -->
     <View
         android:id="@+id/hintBlock"
