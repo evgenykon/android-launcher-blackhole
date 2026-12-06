@@ -10,5 +10,13 @@
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:alertDialogTheme">@style/BlackHoleDialog</item>
+    </style>
+
+    <style name="BlackHoleDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:colorBackground">@color/field_bg</item>
+        <item name="android:textColorPrimary">@color/text_white</item>
+        <item name="android:textColorSecondary">@color/text_dim</item>
     </style>
 </resources>

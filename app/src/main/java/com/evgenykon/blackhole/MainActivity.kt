@@ -3,6 +3,7 @@ package com.evgenykon.blackhole
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -76,6 +77,7 @@ class MainActivity : Activity() {
     private var hiddenApps: Set<String> = emptySet()
     private var statsView: TextView? = null
     private var showStats = false
+    private var rolePromptShown = false
     private var touchDownX = 0f
     private var touchDownY = 0f
     private lateinit var appCount: TextView
@@ -475,7 +477,9 @@ class MainActivity : Activity() {
             ) { _, which ->
                 when (which) {
                     0 -> openDrawer()
-                    1 -> openHomeSettings()
+                    1 -> {
+                        if (isDefaultLauncher()) toast("Black Hole уже лончер по умолчанию") else requestHomeRole()
+                    }
                     2 -> startActivity(Intent(this, LockScreenActivity::class.java))
                     3 -> Updater.check(this, silent = false)
                     else -> {
@@ -488,7 +492,60 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun openHomeSettings() {
+    /** Выбран ли наш пакет домашним экраном. */
+    private fun isDefaultLauncher(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = getSystemService(RoleManager::class.java)
+            if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return manager.isRoleHeld(RoleManager.ROLE_HOME)
+            }
+        }
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolver = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolver?.activityInfo?.packageName == packageName
+    }
+
+    /** Системное окно «выбрать лончер» (RoleManager на Android 10+, иначе системный селектор). */
+    private fun requestHomeRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = getSystemService(RoleManager::class.java)
+            if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                if (manager.isRoleHeld(RoleManager.ROLE_HOME)) return
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1301)
+                    return
+                } catch (e: Exception) {
+                    // упадём на системный селектор ниже
+                }
+            }
+        }
+        try {
+            startActivity(
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        } catch (e: Exception) {
+            // ниже — настройки
+        }
+        openHomeSettingsFallback()
+    }
+
+    /** При старте: если лончер не выбран по умолчанию — предложить. */
+    private fun promptDefaultLauncher() {
+        if (rolePromptShown || isDefaultLauncher()) return
+        rolePromptShown = true
+        android.util.Log.i("BlackHole", "promptDefaultLauncher: not default, asking")
+        AlertDialog.Builder(this)
+            .setTitle("Лончер по умолчанию")
+            .setMessage("Black Hole не выбран домашним экраном. Сделать его лончером по умолчанию?")
+            .setPositiveButton("Выбрать") { _, _ -> requestHomeRole() }
+            .setNegativeButton("Позже", null)
+            .show()
+    }
+
+    private fun openHomeSettingsFallback() {
         val candidates = listOf(
             Intent(Settings.ACTION_HOME_SETTINGS),
             Intent(Settings.ACTION_SETTINGS)
@@ -529,6 +586,7 @@ class MainActivity : Activity() {
         compass?.start()
         reloadApps()
         Updater.check(this, silent = true)
+        if (!rolePromptShown) homePage.post { promptDefaultLauncher() }
     }
 
     override fun onPause() {
