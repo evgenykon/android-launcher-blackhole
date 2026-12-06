@@ -262,9 +262,9 @@ uniform float uFlash;
 
 const float RS = 1.0;          // радиус Шварцшильда
 const float DISK_IN = 3.0;     // внутренний край диска, rs
-const float DISK_OUT = 12.0;   // внешний край
-const float CAM_DIST = 27.0;
-const int STEPS = 96;
+const float DISK_OUT = 15.0;   // внешний край
+const float CAM_DIST = 24.0;
+const int STEPS = 128;
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -304,7 +304,7 @@ void main() {
     vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
 
     // --- камера: наклон телефона чуть меняет ракурс ---
-    float elev = 0.26 + uTilt.y * 0.22;
+    float elev = 0.40 + uTilt.y * 0.20;
     float yaw = uTilt.x * 0.26;
     vec3 ro = vec3(0.0, sin(elev) * CAM_DIST, cos(elev) * CAM_DIST);
     float cy = cos(yaw), sy = sin(yaw);
@@ -331,7 +331,7 @@ void main() {
         if (r < RS) { captured = 1.0; break; }
         if (r > 40.0 && dot(pos, dir) > 0.0) break;
 
-        float dt = clamp(0.11 * r, 0.04, 1.4);
+        float dt = clamp(0.065 * r, 0.02, 1.1);
         vec3 prev = pos;
         vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
         dir = normalize(dir + acc * dt);
@@ -342,39 +342,70 @@ void main() {
             float k = prev.y / (prev.y - pos.y);
             vec3 hit = mix(prev, pos, k);
             float rr = length(hit.xz);
-            if (rr > DISK_IN && rr < DISK_OUT) {
+            if (rr > DISK_IN && rr < DISK_OUT * 1.25) {
                 float u = (rr - DISK_IN) / (DISK_OUT - DISK_IN);
 
-                // дифференциальное вращение + турбулентность
-                float ang = atan(hit.z, hit.x);
-                float spin = uTime * 1.45 / pow(rr, 1.5);
-                vec2 q = vec2(ang * 1.6 - spin * 2.2, log(rr) * 3.4);
-                float f1 = fbm(q * 2.6 + vec2(0.0, uTime * 0.03));
-                float f2 = fbm(q * 9.0 - vec2(uTime * 0.02, 0.0));
-                float dens = smoothstep(0.24, 0.86, f1 * 0.62 + f2 * 0.38);
+                // Дифференциальное вращение: поворот точки в плоскости диска
+                // (без угла — значит без шва на ±pi). Внутренние орбиты быстрее.
+                float spin = uTime * 3.4 / pow(rr, 1.5);
+                float cs = cos(spin);
+                float sn = sin(spin);
+                vec2 rp = vec2(hit.x * cs - hit.z * sn, hit.x * sn + hit.z * cs);
+
+                // Рваный край вращается вместе с диском: тот же повёрнутый rp.
+                float ragged = (fbm(rp * 0.28 + 3.1) - 0.5) * 1.15
+                             + (fbm(rp * 1.05) - 0.5) * 0.45;
+                u += ragged * u * u * 0.75;
+                // Плотный диск из тонких волокон вдоль орбит.
+                // Координаты без угла: шва на ±pi нет.
+                float rings = fbm(vec2(rr * 9.0, spin * 1.30));
+                float rings2 = fbm(vec2(rr * 24.0, spin * 0.80));
+                float blobs = fbm(rp * 1.2);
+                // базовая плотность высокая, шум только чуть «разрыхляет» волокна
+                float turb = rings * 0.46 + rings2 * 0.32 + blobs * 0.22;
+                float dens = 0.72 * (0.55 + 0.60 * smoothstep(0.28, 0.72, turb));
+                float f1 = mix(0.65, 1.0, rings2);
 
                 // профиль яркости: горячий внутренний край, плавное затухание
-                float radial = smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.45, 1.0, u));
+                float radial = smoothstep(0.0, 0.03, u) * (1.0 - smoothstep(0.55, 1.0, u));
                 dens *= radial;
 
                 // доплеровское усиление: диск вращается, приближающаяся сторона ярче
                 float vorb = min(0.72, 0.42 / sqrt(max(rr - RS, 0.35)));
                 vec3 vdir = normalize(vec3(-hit.z, 0.0, hit.x));
                 float dop = 1.0 + 1.9 * clamp(dot(vdir, -dir), -1.0, 1.0) * vorb;
-                dop = pow(max(dop, 0.05), 2.0);
+                dop = pow(max(dop, 0.05), 1.7);
 
-                vec3 emit = diskColor(clamp(u * 1.25, 0.0, 1.0)) * (0.55 + 1.1 * f1);
+                vec3 emit = diskColor(clamp(u * 1.30, 0.0, 1.0)) * (0.55 + 0.75 * f1);
                 float a = clamp(dens * 0.95 + 0.05, 0.0, 1.0);
-                col += trans * emit * dop * a * 2.6 * (1.0 + uFlash * 2.4);
+                col += trans * emit * dop * a * 1.15 * (1.0 + uFlash * 2.0);
                 trans *= (1.0 - a * 0.75);
                 if (trans < 0.02) break;
             }
         }
     }
 
-    // Фон: почти чёрный, с еле заметным холодным градиентом.
-    vec3 bg = vec3(0.0045, 0.0047, 0.0055) * (1.0 - 0.4 * length(p));
-    vec3 outc = mix(bg, vec3(0.0), captured) * 1.0 + col * (1.0 - captured * 0.85);
+    // Фон: бело-голубые пылевые облака + редкие звёзды.
+    vec3 escDir = normalize(dir);
+    // гномоническая проекция: непрерывна, без разрыва на ±pi
+    vec2 sky = escDir.xz / (1.0 + abs(escDir.y)) * 2.4;
+    float c1 = fbm(sky * 1.6 + vec2(uTime * 0.006, 0.0));
+    float c2 = fbm(sky * 4.4 - vec2(0.0, uTime * 0.010));
+    float c3 = fbm(sky * 9.0 + vec2(3.7, 1.9));
+    float dust = smoothstep(0.30, 0.92, c1 * 0.58 + c2 * 0.28 + c3 * 0.14);
+    vec3 dustCol = mix(vec3(0.42, 0.55, 0.85), vec3(0.92, 0.96, 1.0), c2);
+    vec3 bg = vec3(0.006, 0.008, 0.014) + dustCol * dust * 0.42;
+
+    // звёзды: редкие точки по тому же направлению
+    vec2 sc = sky * 190.0;
+    vec2 sid = floor(sc);
+    vec2 sfr = fract(sc) - 0.5;
+    float sh = hash(sid + 7.0);
+    float star = smoothstep(0.10, 0.0, length(sfr)) * step(0.992, sh) * 1.6;
+    star *= smoothstep(0.45, 0.9, c2);
+    bg += vec3(0.80, 0.88, 1.0) * star;
+
+    vec3 outc = mix(bg, vec3(0.0), captured) + col * (1.0 - captured * 0.85);
 
     // Мягкое свечение вокруг горизонта и вспышка от толчка.
     float d = length(p);
@@ -383,7 +414,7 @@ void main() {
     outc += vec3(1.0, 0.62, 0.24) * uFlash * 0.16 * exp(-d * d * 3.0) * (1.0 - captured);
 
     // Тонмаппинг и очень слабая виньетка.
-    outc = pow(max(outc, 0.0), vec3(0.86));
+    outc = pow(max(outc, 0.0), vec3(1.06));
     outc *= 1.0 - 0.22 * smoothstep(0.9, 1.9, length(p));
 
     gl_FragColor = vec4(outc, 1.0);

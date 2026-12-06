@@ -43,8 +43,7 @@ class MainActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var clockBlock: LinearLayout
-    private lateinit var hintBlock: LinearLayout
-    private lateinit var hint: TextView
+    private lateinit var hintBlock: View
     private lateinit var drawerHeader: LinearLayout
     private lateinit var appList: RecyclerView
     private lateinit var search: EditText
@@ -110,6 +109,18 @@ class MainActivity : Activity() {
         appList.itemAnimator = null
         appList.setHasFixedSize(true)
 
+        // Главный экран остаётся на месте и притухает, а список приложений
+        // наезжает на него снизу — без «падения камеры в чёрную дыру».
+        pager.setPageTransformer { page, position ->
+            if (page.id == R.id.homeRoot) {
+                page.translationY = -position * page.height
+                page.alpha = (1f + position * 0.45f).coerceIn(0.45f, 1f)
+            } else {
+                page.translationY = 0f
+                page.alpha = 1f
+            }
+        }
+
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 if (position == 0) {
@@ -119,11 +130,12 @@ class MainActivity : Activity() {
                 } else {
                     blackHole.stop()
                 }
-                hint.animate().alpha(if (position == 0) 1f else 0f).setDuration(180).start()
             }
         })
 
         applyInsets(homePage, drawerPage)
+        // Лаунчер всегда открывается на главном экране.
+        pager.setCurrentItem(0, false)
         reloadApps()
     }
 
@@ -133,9 +145,7 @@ class MainActivity : Activity() {
         date = homePage.findViewById(R.id.date)
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
-        hint = homePage.findViewById(R.id.hint)
 
-        hint.setOnClickListener { pager.setCurrentItem(1, true) }
         hintBlock.setOnClickListener { pager.setCurrentItem(1, true) }
         homePage.setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

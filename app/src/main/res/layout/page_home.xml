@@ -41,24 +41,11 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <LinearLayout
+    <!-- Невидимая зона у нижнего края: тап открывает список приложений -->
+    <View
         android:id="@+id/hintBlock"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingBottom="34dp"
-        android:paddingTop="26dp">
-
-        <TextView
-            android:id="@+id/hint"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:letterSpacing="0.22"
-            android:text="@string/hint_swipe"
-            android:textColor="@color/text_dim"
-            android:textSize="10sp" />
-    </LinearLayout>
+        android:layout_height="72dp"
+        android:layout_gravity="bottom" />
 
 </FrameLayout>
