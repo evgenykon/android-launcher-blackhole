@@ -52,8 +52,8 @@ object Telemetry {
             view.visibility = View.GONE
             return
         }
-        val lat = String.format(Locale.US, "%.3f", abs(location.latitude))
-        val lon = String.format(Locale.US, "%.3f", abs(location.longitude))
+        val lat = String.format(Locale.US, "%.4f", abs(location.latitude))
+        val lon = String.format(Locale.US, "%.4f", abs(location.longitude))
         val latSuffix = if (location.latitude >= 0) "N" else "S"
         val lonSuffix = if (location.longitude >= 0) "E" else "W"
         view.text = lat + latSuffix + "\n" + lon + lonSuffix
