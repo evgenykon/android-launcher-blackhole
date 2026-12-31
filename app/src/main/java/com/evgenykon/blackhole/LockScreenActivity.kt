@@ -151,6 +151,7 @@ class LockScreenActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        blackHole.refresh()
         blackHole.resume()
         startTicker()
     }

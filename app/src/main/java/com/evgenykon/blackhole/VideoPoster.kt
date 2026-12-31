@@ -31,6 +31,8 @@ object VideoPoster {
                 try {
                     retriever.setDataSource(appContext, uri)
                     val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST)
+                        ?: retriever.getFrameAtTime()
                     if (frame != null) {
                         val scaled = if (frame.width > MAX_WIDTH) {
                             val h = (frame.height.toLong() * MAX_WIDTH / frame.width).toInt().coerceAtLeast(1)

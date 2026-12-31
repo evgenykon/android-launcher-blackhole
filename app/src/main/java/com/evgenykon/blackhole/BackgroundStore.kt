@@ -43,6 +43,9 @@ object BackgroundStore {
     }
 
     fun setVideo(context: Context, uri: Uri) {
+        // Старый постер больше не актуален: экран блокировки не должен
+        // показывать кадр от предыдущего видео.
+        posterFile(context).delete()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_TYPE, TYPE_VIDEO)
             .putString(KEY_SOURCE, uri.toString())

@@ -655,7 +655,7 @@ class MainActivity : Activity() {
                                     this@MainActivity,
                                     Uri.fromFile(result.file),
                                     BackgroundStore.posterFile(this@MainActivity)
-                                )
+                                ) { background.refresh() }
                             } else {
                                 BackgroundStore.setImage(this@MainActivity, Uri.fromFile(result.file))
                             }
