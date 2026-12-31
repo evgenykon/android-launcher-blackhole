@@ -44,6 +44,7 @@ import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
 import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,7 +53,8 @@ import kotlin.math.abs
 
 class MainActivity : Activity() {
 
-    private lateinit var blackHole: ImageView
+    private lateinit var background: LauncherBackground
+    private var backgroundDialog: BackgroundDialog? = null
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var quickGrid: QuickGridOverlay
@@ -172,6 +174,7 @@ class MainActivity : Activity() {
     private fun openDrawer() {
         if (drawerRoot.visibility == View.VISIBLE) return
         drawerRoot.visibility = View.VISIBLE
+        background.pause()
         sheetScrim.alpha = 0f
         sheet.post {
             sheet.translationY = sheet.height.toFloat()
@@ -195,13 +198,13 @@ class MainActivity : Activity() {
             .setInterpolator(android.view.animation.AccelerateInterpolator())
             .withEndAction {
                 drawerRoot.visibility = View.GONE
+                background.resume()
             }
             .start()
     }
 
     private fun bindHome(homePage: View) {
-        blackHole = homePage.findViewById(R.id.blackHole)
-        BlackHoleBackdrop.apply(blackHole)
+        background = homePage.findViewById(R.id.blackHole)
         clock = homePage.findViewById(R.id.clock)
         date = homePage.findViewById(R.id.date)
         coords = homePage.findViewById(R.id.coords)
@@ -254,7 +257,7 @@ class MainActivity : Activity() {
         drawerCustomize = drawerPage.findViewById(R.id.drawerCustomize)
         drawerCustomize.setOnClickListener { openEditor() }
         drawerPage.findViewById<ImageView>(R.id.drawerWallpaper).setOnClickListener {
-            WallpaperDialog(this).show()
+            openBackgroundDialog()
         }
         var headerDownY = 0f
         drawerHeader.setOnTouchListener { _, event ->
@@ -464,6 +467,7 @@ class MainActivity : Activity() {
                     getString(R.string.open_apps),
                     getString(R.string.choose_home),
                     "Экран блокировки",
+                    "Фон",
                     "Проверить обновления"
                 )
             ) { _, which ->
@@ -473,7 +477,8 @@ class MainActivity : Activity() {
                         if (isDefaultLauncher()) toast("Black Hole уже лончер по умолчанию") else requestHomeRole()
                     }
                     2 -> startActivity(Intent(this, LockScreenActivity::class.java))
-                    3 -> Updater.check(this, silent = false)
+                    3 -> openBackgroundDialog()
+                    4 -> Updater.check(this, silent = false)
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -568,6 +573,7 @@ class MainActivity : Activity() {
         } else {
             registerReceiver(packageReceiver, filter)
         }
+        background.resume()
         updateCoords()
         updateModules()
         compass?.start()
@@ -580,6 +586,7 @@ class MainActivity : Activity() {
         super.onPause()
         compass?.stop()
         stopClock()
+        background.pause()
         try {
             unregisterReceiver(packageReceiver)
         } catch (e: IllegalArgumentException) {
@@ -606,6 +613,78 @@ class MainActivity : Activity() {
         super.onBackPressed()
     }
 
+    // ------------------------------------------------------------ background
+
+    private fun openBackgroundDialog() {
+        if (backgroundDialog?.isShowing() == true) return
+        backgroundDialog = BackgroundDialog(
+            this,
+            onPickImage = { pickMedia("image/*", REQ_PICK_IMAGE) },
+            onPickVideo = { pickMedia("video/*", REQ_PICK_VIDEO) },
+            onPinterest = { url -> downloadPinterest(url) }
+        ).also { it.show() }
+    }
+
+    private fun pickMedia(mime: String, requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, requestCode)
+        } catch (e: ActivityNotFoundException) {
+            toast("Нет приложения для выбора файлов")
+        }
+    }
+
+    private fun downloadPinterest(url: String) {
+        val file = BackgroundStore.pinterestFile(this)
+        PinterestImage.download(
+            url,
+            file,
+            object : PinterestImage.Callback {
+                override fun onDone(downloaded: File?) {
+                    runOnUiThread {
+                        if (downloaded != null) {
+                            BackgroundStore.setImage(this@MainActivity, Uri.fromFile(downloaded))
+                            background.refresh()
+                            backgroundDialog?.refresh()
+                        } else {
+                            backgroundDialog?.setStatus("не удалось загрузить.\nДля пина скопируйте адрес картинки: долгий тап по фото → «Копировать адрес изображения»")
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_PICK_IMAGE, REQ_PICK_VIDEO -> {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: Exception) {
+                    // провайдер не даёт persistable-разрешение — работаем, пока жив процесс
+                }
+                if (requestCode == REQ_PICK_IMAGE) {
+                    BackgroundStore.setImage(this, uri)
+                } else {
+                    BackgroundStore.setVideo(this, uri)
+                }
+                background.refresh()
+                backgroundDialog?.refresh()
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private fun hideKeyboard() {
@@ -621,6 +700,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_LOCATION = 1001
+        private const val REQ_PICK_IMAGE = 1002
+        private const val REQ_PICK_VIDEO = 1003
         private const val PREFS = "launcher"
         private const val KEY_HIDDEN = "drawer_hidden"
     }

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_dialog"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.18"
+        android:text="ФОН"
+        android:textColor="@color/gold"
+        android:textSize="12sp" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="240dp"
+        android:layout_marginTop="14dp"
+        android:background="@color/field_bg">
+
+        <ImageView
+            android:id="@+id/bgPreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <TextView
+            android:id="@+id/bgStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:letterSpacing="0.1"
+            android:padding="8dp"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/bgPickImage"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_round_button"
+            android:gravity="center"
+            android:text="Картинка"
+            android:textColor="@color/text_white"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/bgPickVideo"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_round_button"
+            android:gravity="center"
+            android:text="Видео"
+            android:textColor="@color/text_white"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/bgReset"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1.4"
+            android:background="@drawable/bg_round_button"
+            android:gravity="center"
+            android:text="Чёрная дыра"
+            android:textColor="@color/text_white"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <EditText
+        android:id="@+id/bgLink"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_search"
+        android:hint="Ссылка Pinterest / на картинку"
+        android:inputType="textUri"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:singleLine="true"
+        android:textColor="@color/text_white"
+        android:textColorHint="@color/text_dim"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/bgPinterest"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_round_button"
+        android:gravity="center"
+        android:text="Взять картинку из Pinterest"
+        android:textColor="@color/gold_soft"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/bgClose"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="@string/cancel"
+        android:textColor="@color/text_dim"
+        android:textSize="12sp" />
+</LinearLayout>
