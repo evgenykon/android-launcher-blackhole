@@ -295,12 +295,15 @@ class LauncherBackground @JvmOverloads constructor(
         val w = texture.width
         val h = texture.height
         if (vw <= 0 || vh <= 0 || w <= 0 || h <= 0) return
+        // MediaPlayer растягивает кадр на весь TextureView (w x h), поэтому
+        // считаем масштаб от растянутого кадра: приводим к пропорциям видео и
+        // покрываем экран (centerCrop).
         val scale = maxOf(w.toFloat() / vw, h.toFloat() / vh)
-        val dx = (w - vw * scale) / 2f
-        val dy = (h - vh * scale) / 2f
+        val targetW = vw * scale
+        val targetH = vh * scale
         val matrix = Matrix()
-        matrix.setScale(scale, scale)
-        matrix.postTranslate(dx, dy)
+        matrix.setScale(targetW / w, targetH / h)
+        matrix.postTranslate((w - targetW) / 2f, (h - targetH) / 2f)
         texture.setTransform(matrix)
     }
 
