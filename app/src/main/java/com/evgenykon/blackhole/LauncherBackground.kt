@@ -51,6 +51,14 @@ class LauncherBackground @JvmOverloads constructor(
     private var videoWidth = 0
     private var videoHeight = 0
 
+    /** Экран блокировки: видео не играет, вместо него — кадр-постер. */
+    var stillPosterInsteadOfVideo = false
+        set(value) {
+            if (field == value) return
+            field = value
+            refresh()
+        }
+
     init {
         setBackgroundDrawable(ColorDrawable(Color.parseColor("#050506")))
         addView(image)
@@ -80,7 +88,9 @@ class LauncherBackground @JvmOverloads constructor(
         val state = BackgroundStore.read(context)
         loadToken++
         when {
-            state.type == BackgroundStore.TYPE_VIDEO && state.source != null -> showVideo(Uri.parse(state.source))
+            state.type == BackgroundStore.TYPE_VIDEO && state.source != null -> {
+                if (stillPosterInsteadOfVideo) showVideoPoster() else showVideo(Uri.parse(state.source))
+            }
             state.type == BackgroundStore.TYPE_IMAGE && state.source != null -> showImage(Uri.parse(state.source))
             else -> showDefault()
         }
@@ -113,6 +123,23 @@ class LauncherBackground @JvmOverloads constructor(
         texture.visibility = GONE
         image.visibility = VISIBLE
         BlackHoleBackdrop.apply(image)
+    }
+
+    private fun showVideoPoster() {
+        stopVideo()
+        texture.visibility = GONE
+        image.visibility = VISIBLE
+        val poster = BackgroundStore.posterFile(context)
+        if (poster.exists()) {
+            showImage(Uri.fromFile(poster))
+        } else {
+            showDefault()
+            // постер ещё не сделан (видео выбрано старой версией) — сделаем
+            val state = BackgroundStore.read(context)
+            state.source?.let { source ->
+                VideoPoster.generate(context, Uri.parse(source), poster) { refresh() }
+            }
+        }
     }
 
     private fun showVideo(uri: Uri) {

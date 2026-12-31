@@ -78,6 +78,7 @@ class LockScreenActivity : Activity() {
         setContentView(R.layout.activity_lock)
 
         blackHole = findViewById(R.id.lockBlackHole)
+        blackHole.stillPosterInsteadOfVideo = true
         clock = findViewById(R.id.lockClock)
         date = findViewById(R.id.lockDate)
         coords = findViewById(R.id.lockCoords)

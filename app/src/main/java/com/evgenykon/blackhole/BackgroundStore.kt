@@ -54,4 +54,7 @@ object BackgroundStore {
 
     /** Файл, куда сохраняется видео, скачанное по ссылке. */
     fun pinterestVideoFile(context: Context) = java.io.File(context.filesDir, "pinterest_background_video.mp4")
+
+    /** Кадр-постер текущего видео-фона — показывается на экране блокировки. */
+    fun posterFile(context: Context) = java.io.File(context.filesDir, "background_poster.jpg")
 }

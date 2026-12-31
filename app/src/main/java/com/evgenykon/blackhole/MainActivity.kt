@@ -651,6 +651,11 @@ class MainActivity : Activity() {
                         if (result != null) {
                             if (result.video) {
                                 BackgroundStore.setVideo(this@MainActivity, Uri.fromFile(result.file))
+                                VideoPoster.generate(
+                                    this@MainActivity,
+                                    Uri.fromFile(result.file),
+                                    BackgroundStore.posterFile(this@MainActivity)
+                                )
                             } else {
                                 BackgroundStore.setImage(this@MainActivity, Uri.fromFile(result.file))
                             }
@@ -683,6 +688,7 @@ class MainActivity : Activity() {
                     BackgroundStore.setImage(this, uri)
                 } else {
                     BackgroundStore.setVideo(this, uri)
+                    VideoPoster.generate(this, uri, BackgroundStore.posterFile(this))
                 }
                 background.refresh()
                 backgroundDialog?.refresh()
