@@ -146,10 +146,7 @@ class LauncherBackground @JvmOverloads constructor(
         image.setImageDrawable(null)
         image.visibility = VISIBLE
         texture.visibility = VISIBLE
-        if (videoUri == uri) {
-            startPlayerIfNeeded()
-            return
-        }
+        // Всегда перезапускаем: файл мог быть перезаписан новым видео по тому же пути.
         stopVideo()
         videoUri = uri
         if (!texture.isAvailable) {
