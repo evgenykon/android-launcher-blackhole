@@ -49,6 +49,9 @@ object BackgroundStore {
             .apply()
     }
 
-    /** Файл, куда сохраняется картинка, скачанная по ссылке Pinterest. */
+    /** Файл, куда сохраняется картинка, скачанная по ссылке. */
     fun pinterestFile(context: Context) = java.io.File(context.filesDir, "pinterest_background.img")
+
+    /** Файл, куда сохраняется видео, скачанное по ссылке. */
+    fun pinterestVideoFile(context: Context) = java.io.File(context.filesDir, "pinterest_background_video.mp4")
 }

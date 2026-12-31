@@ -44,7 +44,6 @@ import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
-import java.io.File
 import java.text.Collator
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -640,19 +639,25 @@ class MainActivity : Activity() {
     }
 
     private fun downloadPinterest(url: String) {
-        val file = BackgroundStore.pinterestFile(this)
+        val imageFile = BackgroundStore.pinterestFile(this)
+        val videoFile = BackgroundStore.pinterestVideoFile(this)
         PinterestImage.download(
             url,
-            file,
+            imageFile,
+            videoFile,
             object : PinterestImage.Callback {
-                override fun onDone(downloaded: File?) {
+                override fun onDone(result: PinterestImage.Result?) {
                     runOnUiThread {
-                        if (downloaded != null) {
-                            BackgroundStore.setImage(this@MainActivity, Uri.fromFile(downloaded))
+                        if (result != null) {
+                            if (result.video) {
+                                BackgroundStore.setVideo(this@MainActivity, Uri.fromFile(result.file))
+                            } else {
+                                BackgroundStore.setImage(this@MainActivity, Uri.fromFile(result.file))
+                            }
                             background.refresh()
                             backgroundDialog?.refresh()
                         } else {
-                            backgroundDialog?.setStatus("не удалось загрузить.\nДля пина скопируйте адрес картинки: долгий тап по фото → «Копировать адрес изображения»")
+                            backgroundDialog?.setStatus("не удалось загрузить.\nДля пина скопируйте прямую ссылку на файл: долгий тап по фото/видео → «Копировать адрес изображения»")
                         }
                     }
                 }

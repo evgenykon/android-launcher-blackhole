@@ -1,5 +1,7 @@
 package com.evgenykon.blackhole
 
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -8,10 +10,13 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Скачивание картинки по ссылке Pinterest (обычная ссылка на пин или
- * короткая pin.it). Страница пина содержит прямую ссылку на картинку в
- * meta og:image; её и тянем. Если ссылка ведёт сразу на картинку — сохраняем
- * её как есть.
+ * Скачивание картинки или видео по ссылке (Pinterest / прямая ссылка на файл).
+ *
+ * Если ссылка ведёт сразу на файл (content-type image или video) —
+ * сохраняем его. Если на HTML-страницу — ищем в разметке ссылку на видео
+ * (og:video, video_url, .mp4) или картинку (og:image, i.pinimg.com) и тянем её.
+ * Страницы Pinterest без авторизации отдают заглушку, поэтому для пинов
+ * надёжнее прямая ссылка на файл.
  */
 object PinterestImage {
 
@@ -21,51 +26,112 @@ object PinterestImage {
             "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     private const val MAX_PAGE_BYTES = 2 * 1024 * 1024
     private const val MAX_REDIRECTS = 6
+    private const val MIN_VIDEO_BYTES = 16 * 1024L
 
     private val io = Executors.newSingleThreadExecutor()
 
+    data class Result(val file: File, val video: Boolean)
+
     interface Callback {
-        fun onDone(file: File?)
+        fun onDone(result: Result?)
     }
 
     /** Колбэк приходит в рабочем потоке; вызывающий сам переключается на UI. */
-    fun download(url: String, dest: File, callback: Callback) {
+    fun download(url: String, imageDest: File, videoDest: File, callback: Callback) {
         io.execute {
-            val file = try {
-                fetch(url.trim(), dest)
+            val result = try {
+                fetch(url.trim(), imageDest, videoDest)
             } catch (e: Exception) {
                 Log.e(TAG, "download failed: ${e.message}")
                 null
             }
-            callback.onDone(file)
+            callback.onDone(result)
         }
     }
 
-    private fun fetch(rawUrl: String, dest: File): File? {
+    private fun fetch(rawUrl: String, imageDest: File, videoDest: File): Result? {
         val url = when {
             rawUrl.startsWith("http://") || rawUrl.startsWith("https://") -> rawUrl
             rawUrl.startsWith("//") -> "https:$rawUrl"
             else -> "https://$rawUrl"
         }
-        val conn = open(url, "text/html,application/xhtml+xml,image/*,*/*;q=0.8") ?: return null
+        val conn = open(url, "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8") ?: return null
         try {
             val contentType = conn.contentType.orEmpty().lowercase()
+            if (contentType.startsWith("video/")) {
+                val saved = save(conn.inputStream, videoDest) ?: return null
+                return if (isPlayableVideo(saved)) {
+                    Result(saved, true)
+                } else {
+                    saved.delete()
+                    null
+                }
+            }
             if (contentType.startsWith("image/")) {
-                return save(conn.inputStream, dest)
+                val saved = save(conn.inputStream, imageDest) ?: return null
+                if (!isImage(saved)) {
+                    saved.delete()
+                    return null
+                }
+                return Result(saved, false)
             }
             val html = readLimited(conn.inputStream)
+
+            // Сначала видео: если на странице есть ссылка на ролик — берём его.
+            val videoUrl = extractVideoUrl(html)
+            if (videoUrl != null) {
+                downloadMedia(unescape(videoUrl), videoDest)
+                    ?.let { saved ->
+                        if (isPlayableVideo(saved)) return Result(saved, true)
+                        saved.delete()
+                    }
+            }
+
             val imageUrl = extractImageUrl(html) ?: return null
-            val imageConn = open(unescape(imageUrl), "image/*,*/*;q=0.8") ?: return null
-            val saved = save(imageConn.inputStream, dest) ?: return null
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeFile(saved.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            val saved = downloadMedia(unescape(imageUrl), imageDest) ?: return null
+            if (!isImage(saved)) {
                 saved.delete()
                 return null
             }
-            return saved
+            return Result(saved, false)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    private fun downloadMedia(url: String, dest: File): File? {
+        val conn = open(url, "*/*") ?: return null
+        try {
+            return save(conn.inputStream, dest)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun isImage(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return bounds.outWidth > 0 && bounds.outHeight > 0
+    }
+
+    private fun isPlayableVideo(file: File): Boolean {
+        if (file.length() < MIN_VIDEO_BYTES) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            hasVideo && duration > 0L
+        } catch (e: Exception) {
+            Log.w(TAG, "not a video: ${e.message}")
+            false
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                // ignore
+            }
         }
     }
 
@@ -137,6 +203,27 @@ object PinterestImage {
             tmp.delete()
             null
         }
+    }
+
+    /** Достаёт ссылку на видео из HTML страницы, если она там есть. */
+    fun extractVideoUrl(html: String): String? {
+        val cleaned = html.replace(Regex("<style[\\s\\S]*?</style>"), "")
+        val patterns = listOf(
+            Regex("""https://v\.pinimg\.com/[A-Za-z0-9_./-]+\.mp4"""),
+            Regex(""""video_url"\s*:\s*"([^"]+)""""),
+            Regex(""""url"\s*:\s*"(https://[^"]+\.mp4[^"]*)""""),
+            Regex("""<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video["']""", RegexOption.IGNORE_CASE),
+            Regex("""<source[^>]+src=["']([^"']+\.(?:mp4|webm|m4v)[^"']*)["']""", RegexOption.IGNORE_CASE),
+            Regex("""https://[A-Za-z0-9_.~/%-]+\.(?:mp4|m4v)\b""")
+        )
+        for (pattern in patterns) {
+            val match = pattern.find(unescape(cleaned)) ?: continue
+            val candidate = match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() } ?: match.value
+            if (candidate.startsWith("http")) return unescape(candidate)
+        }
+        return null
     }
 
     /** Достаёт ссылку на картинку из HTML страницы. */

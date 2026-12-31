@@ -87,7 +87,7 @@
         android:layout_height="40dp"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_search"
-        android:hint="Ссылка Pinterest / на картинку"
+        android:hint="Ссылка Pinterest / на картинку или видео"
         android:inputType="textUri"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
