@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
@@ -47,6 +48,8 @@ class LauncherBackground @JvmOverloads constructor(
     private var playerPrepared = false
     private var active = true
     private var loadToken = 0
+    private var videoWidth = 0
+    private var videoHeight = 0
 
     init {
         setBackgroundDrawable(ColorDrawable(Color.parseColor("#050506")))
@@ -190,6 +193,7 @@ class LauncherBackground @JvmOverloads constructor(
         }
         val st = texture.surfaceTexture ?: return
         try {
+            readVideoSize(uri)
             val mp = MediaPlayer()
             player = mp
             playerPrepared = false
@@ -223,10 +227,47 @@ class LauncherBackground @JvmOverloads constructor(
         }
     }
 
+    /** Размер видео с учётом поворота из метаданных (портретная съёмка часто 90°). */
+    private fun readVideoSize(uri: Uri) {
+        videoWidth = 0
+        videoHeight = 0
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            if (w > 0 && h > 0) {
+                if (rotation % 180 != 0) {
+                    videoWidth = h
+                    videoHeight = w
+                } else {
+                    videoWidth = w
+                    videoHeight = h
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "video metadata failed: ${e.message}")
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
+
     private fun applyVideoTransform() {
         val mp = player ?: return
-        val vw = mp.videoWidth
-        val vh = mp.videoHeight
+        var vw = videoWidth
+        var vh = videoHeight
+        if (vw <= 0 || vh <= 0) {
+            vw = mp.videoWidth
+            vh = mp.videoHeight
+        }
         val w = texture.width
         val h = texture.height
         if (vw <= 0 || vh <= 0 || w <= 0 || h <= 0) return
@@ -237,6 +278,11 @@ class LauncherBackground @JvmOverloads constructor(
         matrix.setScale(scale, scale)
         matrix.postTranslate(dx, dy)
         texture.setTransform(matrix)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        post { applyVideoTransform() }
     }
 
     private fun stopVideo() {
