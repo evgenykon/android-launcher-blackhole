@@ -69,7 +69,7 @@ object WallpaperRenderer {
             if (surface == EGL14.EGL_NO_SURFACE) return null
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return null
 
-            val program = buildProgram(BlackHoleGLView.VERTEX_SHADER, BlackHoleGLView.FRAGMENT_SHADER)
+            val program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
             if (program == 0) return null
 
             GLES20.glViewport(0, 0, width, height)
@@ -188,4 +188,155 @@ object WallpaperRenderer {
         }
         return shader
     }
+
+    private const val VERTEX_SHADER = """
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+"""
+
+    private const val FRAGMENT_SHADER = """
+precision highp float;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec2 uTilt;
+uniform float uFlash;
+uniform sampler2D uNoise;
+
+const float RS = 1.0;
+const float DISK_IN = 3.0;
+const float DISK_OUT = 15.0;
+const float CAM_DIST = 27.0;
+const int STEPS = 52;
+
+// value-noise одним сэмплом текстуры (билинейная фильтрация делает интерполяцию)
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return texture2D(uNoise, (i + u + 0.5) / 256.0).r;
+}
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+// мало октав: на телефоне это главный расход
+float fbm2(vec2 p) {
+    return noise(p) * 0.65 + noise(p * 2.13 + 7.1) * 0.35;
+}
+
+float fbm3(vec2 p) {
+    return noise(p) * 0.55 + noise(p * 2.07 + 3.3) * 0.28 + noise(p * 4.1 + 9.7) * 0.17;
+}
+
+vec3 diskColor(float t) {
+    vec3 hot  = vec3(1.00, 0.96, 0.86);
+    vec3 mid  = vec3(1.00, 0.66, 0.28);
+    vec3 cool = vec3(0.55, 0.19, 0.04);
+    return t < 0.5 ? mix(hot, mid, t * 2.0) : mix(mid, cool, (t - 0.5) * 2.0);
+}
+
+void main() {
+    vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
+
+    float elev = 0.22 + uTilt.y * 0.10;
+    float yaw = uTilt.x * 0.26;
+    vec3 ro = vec3(0.0, sin(elev) * CAM_DIST, cos(elev) * CAM_DIST);
+    float cy = cos(yaw), sy = sin(yaw);
+    ro = vec3(ro.x * cy + ro.z * sy, ro.y, -ro.x * sy + ro.z * cy);
+
+    vec3 ww = normalize(-ro);
+    vec3 uu = normalize(cross(vec3(0.0, 1.0, 0.0), ww));
+    vec3 vv = cross(ww, uu);
+    vec3 rd = normalize(p.x * uu + p.y * vv + 1.75 * ww);
+
+    vec3 pos = ro;
+    vec3 dir = rd;
+    vec3 hvec = cross(pos, dir);
+    float h2 = dot(hvec, hvec);
+
+    vec3 col = vec3(0.0);
+    float trans = 1.0;
+    float captured = 0.0;
+
+    for (int i = 0; i < STEPS; i++) {
+        float r2 = dot(pos, pos);
+        float r = sqrt(r2);
+        if (r < RS) { captured = 1.0; break; }
+        if (r > 40.0 && dot(pos, dir) > 0.0) break;
+
+        float dt = clamp(0.095 * r, 0.035, 1.4);
+        vec3 prev = pos;
+        vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
+        dir = normalize(dir + acc * dt);
+        pos += dir * dt;
+
+        if (prev.y * pos.y < 0.0) {
+            float k = prev.y / (prev.y - pos.y);
+            vec3 hit = mix(prev, pos, k);
+            float rr = length(hit.xz);
+            if (rr > DISK_IN && rr < DISK_OUT * 1.25) {
+                float u = (rr - DISK_IN) / (DISK_OUT - DISK_IN);
+
+                float spin = uTime * 3.4 / pow(rr, 1.5);
+                float cs = cos(spin);
+                float sn = sin(spin);
+                vec2 rp = vec2(hit.x * cs - hit.z * sn, hit.x * sn + hit.z * cs);
+
+                float ragged = (fbm2(rp * 0.28 + 3.1) - 0.5) * 1.15
+                             + (fbm2(rp * 1.05) - 0.5) * 0.45;
+                u += ragged * u * u * 0.75;
+
+                float rings = fbm3(vec2(rr * 5.0, spin * 1.30));
+                float rings2 = fbm2(vec2(rr * 11.0, spin * 0.80));
+                float blobs = fbm2(rp * 0.9);
+                float turb = rings * 0.44 + rings2 * 0.18 + blobs * 0.20;
+                float dens = 0.72 * (0.62 + 0.45 * smoothstep(0.26, 0.78, turb));
+                float f1 = mix(0.75, 1.0, rings2);
+
+                float radial = smoothstep(0.0, 0.03, u) * (1.0 - smoothstep(0.55, 1.0, u));
+                dens *= radial;
+
+                float vorb = min(0.72, 0.42 / sqrt(max(rr - RS, 0.35)));
+                vec3 vdir = normalize(vec3(-hit.z, 0.0, hit.x));
+                float dop = 1.0 + 1.9 * clamp(dot(vdir, -dir), -1.0, 1.0) * vorb;
+                dop = pow(max(dop, 0.05), 1.7);
+
+                vec3 emit = diskColor(clamp(u * 1.30, 0.0, 1.0)) * (0.55 + 0.75 * f1);
+                float a = clamp(dens * 0.95 + 0.05, 0.0, 1.0);
+                col += trans * emit * dop * a * 1.15 * (1.0 + uFlash * 2.0);
+                trans *= (1.0 - a * 0.75);
+                if (trans < 0.02) break;
+            }
+        }
+    }
+
+    vec3 escDir = normalize(dir);
+    vec2 sky = escDir.xz / (1.0 + abs(escDir.y)) * 2.4;
+    float c1 = fbm2(sky * 1.6 + vec2(uTime * 0.006, 0.0));
+    float c2 = fbm2(sky * 4.4 - vec2(0.0, uTime * 0.010));
+    float dust = smoothstep(0.30, 0.92, c1 * 0.70 + c2 * 0.30);
+    vec3 dustCol = mix(vec3(0.42, 0.55, 0.85), vec3(0.92, 0.96, 1.0), c2);
+    vec3 bg = vec3(0.006, 0.008, 0.014) + dustCol * dust * 0.5;
+
+    vec2 sc = sky * 190.0;
+    vec2 sid = floor(sc);
+    vec2 sfr = fract(sc) - 0.5;
+    float star = smoothstep(0.10, 0.0, length(sfr)) * step(0.992, hash(sid + 7.0)) * 1.6;
+    star *= smoothstep(0.45, 0.9, c2);
+    bg += vec3(0.80, 0.88, 1.0) * star;
+
+    vec3 outc = mix(bg, vec3(0.0), captured) + col;
+
+    float d = length(p);
+    outc += vec3(0.55, 0.32, 0.10) * 0.022 * exp(-d * d * 3.2) * (1.0 - captured);
+    outc += vec3(1.0, 0.62, 0.24) * uFlash * 0.16 * exp(-d * d * 3.0) * (1.0 - captured);
+
+    outc = pow(max(outc, 0.0), vec3(1.06));
+    outc *= 1.0 - 0.22 * smoothstep(0.9, 1.9, length(p));
+
+    gl_FragColor = vec4(outc, 1.0);
+}
+"""
 }

@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -30,7 +31,7 @@ import java.util.Locale
  */
 class LockScreenActivity : Activity() {
 
-    private lateinit var blackHole: BlackHoleGLView
+    private lateinit var blackHole: ImageView
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var coords: TextView
@@ -78,6 +79,7 @@ class LockScreenActivity : Activity() {
         setContentView(R.layout.activity_lock)
 
         blackHole = findViewById(R.id.lockBlackHole)
+        BlackHoleBackdrop.apply(blackHole)
         clock = findViewById(R.id.lockClock)
         date = findViewById(R.id.lockDate)
         coords = findViewById(R.id.lockCoords)
@@ -150,13 +152,11 @@ class LockScreenActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        blackHole.start()
         startTicker()
     }
 
     override fun onPause() {
         super.onPause()
-        blackHole.stop()
         stopTicker()
     }
 

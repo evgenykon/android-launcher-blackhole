@@ -5,10 +5,13 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
-    <com.evgenykon.blackhole.BlackHoleGLView
+    <ImageView
         android:id="@+id/lockBlackHole"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:background="@color/bg"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
 
     <LinearLayout
         android:id="@+id/lockClockBlock"

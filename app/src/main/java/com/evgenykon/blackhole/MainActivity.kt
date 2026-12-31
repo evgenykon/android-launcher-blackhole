@@ -52,7 +52,7 @@ import kotlin.math.abs
 
 class MainActivity : Activity() {
 
-    private lateinit var blackHole: BlackHoleGLView
+    private lateinit var blackHole: ImageView
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var quickGrid: QuickGridOverlay
@@ -75,8 +75,6 @@ class MainActivity : Activity() {
     private lateinit var drawerCustomize: android.widget.ImageView
     private lateinit var groupStore: GroupStore
     private var hiddenApps: Set<String> = emptySet()
-    private var statsView: TextView? = null
-    private var showStats = false
     private var rolePromptShown = false
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -174,7 +172,6 @@ class MainActivity : Activity() {
     private fun openDrawer() {
         if (drawerRoot.visibility == View.VISIBLE) return
         drawerRoot.visibility = View.VISIBLE
-        blackHole.stop()
         sheetScrim.alpha = 0f
         sheet.post {
             sheet.translationY = sheet.height.toFloat()
@@ -198,13 +195,13 @@ class MainActivity : Activity() {
             .setInterpolator(android.view.animation.AccelerateInterpolator())
             .withEndAction {
                 drawerRoot.visibility = View.GONE
-                blackHole.start()
             }
             .start()
     }
 
     private fun bindHome(homePage: View) {
         blackHole = homePage.findViewById(R.id.blackHole)
+        BlackHoleBackdrop.apply(blackHole)
         clock = homePage.findViewById(R.id.clock)
         date = homePage.findViewById(R.id.date)
         coords = homePage.findViewById(R.id.coords)
@@ -219,13 +216,6 @@ class MainActivity : Activity() {
         clockBlock = homePage.findViewById(R.id.clockBlock)
         hintBlock = homePage.findViewById(R.id.hintBlock)
         quickGrid = homePage.findViewById(R.id.quickGrid)
-        statsView = homePage.findViewById(R.id.stats)
-        blackHole.statsListener = { text ->
-            runOnUiThread {
-                statsView?.text = text
-                statsView?.visibility = if (showStats) View.VISIBLE else View.GONE
-            }
-        }
 
         hintBlock.setOnClickListener { openDrawer() }
         homePage.setOnTouchListener { view, event ->
@@ -474,8 +464,7 @@ class MainActivity : Activity() {
                     getString(R.string.open_apps),
                     getString(R.string.choose_home),
                     "Экран блокировки",
-                    "Проверить обновления",
-                    if (showStats) "Скрыть FPS" else "Показать FPS"
+                    "Проверить обновления"
                 )
             ) { _, which ->
                 when (which) {
@@ -485,10 +474,6 @@ class MainActivity : Activity() {
                     }
                     2 -> startActivity(Intent(this, LockScreenActivity::class.java))
                     3 -> Updater.check(this, silent = false)
-                    else -> {
-                        showStats = !showStats
-                        statsView?.visibility = if (showStats) View.VISIBLE else View.GONE
-                    }
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -583,7 +568,6 @@ class MainActivity : Activity() {
         } else {
             registerReceiver(packageReceiver, filter)
         }
-        if (drawerRoot.visibility == View.VISIBLE) blackHole.stop() else blackHole.start()
         updateCoords()
         updateModules()
         compass?.start()
@@ -596,7 +580,6 @@ class MainActivity : Activity() {
         super.onPause()
         compass?.stop()
         stopClock()
-        blackHole.stop()
         try {
             unregisterReceiver(packageReceiver)
         } catch (e: IllegalArgumentException) {
